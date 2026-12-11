@@ -78,7 +78,16 @@ for f in "$stage"/*.so; do
   done
 done
 
-# Verify the closure: every non-system NEEDED must exist in the stage.
+# bionic checks DT_VERNEED against the loaded library's SONAME, not its file
+# name. A file renamed to libcrypto.so that still calls itself libcrypto.so.3
+# is rejected with `cannot find "libcrypto.so" from verneed[0] in DT_NEEDED
+# list`, so the SONAME has to move with the file name.
+for f in "$stage"/*.so; do
+  patchelf --set-soname "$(basename "$f")" "$f"
+done
+
+# Verify the closure: every non-system NEEDED must exist in the stage, and every
+# library must advertise the name it is stored under.
 missing=0
 for f in "$stage"/*.so; do
   while read -r needed; do
@@ -90,6 +99,12 @@ for f in "$stage"/*.so; do
       missing=1
     fi
   done < <(readelf -d "$f" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')
+
+  soname=$(readelf -d "$f" | sed -n 's/.*(SONAME).*\[\(.*\)\]/\1/p')
+  if [ -n "$soname" ] && [ "$soname" != "$(basename "$f")" ]; then
+    echo "soname mismatch: $(basename "$f") advertises $soname"
+    missing=1
+  fi
 done
 [ "$missing" = 0 ] || exit 1
 
