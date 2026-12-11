@@ -49,9 +49,15 @@ object EngineScript {
               echo "engine already running"
               exit 0
             fi
-            echo "starting engine on 127.0.0.1:$port"
+            sqlite_flag=""
+            if ! node -e 'require("node:sqlite")' >/dev/null 2>&1; then
+              if node --experimental-sqlite -e 'require("node:sqlite")' >/dev/null 2>&1; then
+                sqlite_flag="--experimental-sqlite"
+              fi
+            fi
+            echo "starting engine on 127.0.0.1:$port (sqlite: ${'$'}{sqlite_flag:-builtin})"
             export OPENCODE_PASSWORD='$password'
-            exec node "./$ENTRY" serve --hostname 127.0.0.1 --port $port
+            exec node ${'$'}sqlite_flag "./$ENTRY" serve --hostname 127.0.0.1 --port $port
         """.trimIndent()
     }
 }

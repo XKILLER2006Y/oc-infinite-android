@@ -22,7 +22,14 @@ class EngineScriptTest {
 
     @Test
     fun `runs the node entry on loopback`() {
-        assertTrue(script.contains("exec node \"./${EngineScript.ENTRY}\" serve --hostname 127.0.0.1 --port ${EngineScript.PORT}"))
+        assertTrue(script.contains("exec node "))
+        assertTrue(script.contains("serve --hostname 127.0.0.1 --port ${EngineScript.PORT}"))
+    }
+
+    @Test
+    fun `enables node sqlite on runtimes that still gate it`() {
+        assertTrue(script.contains("require(\"node:sqlite\")"))
+        assertTrue(script.contains("--experimental-sqlite"))
     }
 
     @Test

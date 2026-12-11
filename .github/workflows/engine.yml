@@ -30,6 +30,12 @@ jobs:
         with:
           bun-version: latest
 
+      # Termux ships the current LTS; smoke-test on the same line so a pass here
+      # means the phone can boot the bundle.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
       - name: Versions
         run: |
           bun --version
