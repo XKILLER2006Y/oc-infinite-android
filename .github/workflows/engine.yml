@@ -51,7 +51,8 @@ jobs:
         run: |
           test -f dist-node/opencode.mjs
           ls -la dist-node
-          find dist-node -maxdepth 2 -type f | head -60
+          find dist-node -maxdepth 2 -type f > files.txt
+          head -60 files.txt
 
       - name: Package for Android
         working-directory: src/opencode-app/packages/cli
@@ -65,15 +66,17 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/out"
           tar -czf "$GITHUB_WORKSPACE/out/oc-engine-android-arm64.tar.gz" -C dist-node .
           ls -lh "$GITHUB_WORKSPACE/out"
-          tar -tzf "$GITHUB_WORKSPACE/out/oc-engine-android-arm64.tar.gz" | head -30
-          tar -tzf "$GITHUB_WORKSPACE/out/oc-engine-android-arm64.tar.gz" | grep -qx "opencode.mjs"
+          tar -tzf "$GITHUB_WORKSPACE/out/oc-engine-android-arm64.tar.gz" > bundle.txt
+          head -30 bundle.txt
+          grep -qx "opencode.mjs" bundle.txt
 
       - name: Smoke test without native addons
         working-directory: src/opencode-app/packages/cli
         run: |
           set -euo pipefail
           node dist-node/opencode.mjs --version
-          node dist-node/opencode.mjs --help | head -20
+          node dist-node/opencode.mjs --help > help.txt
+          head -20 help.txt
 
       - uses: actions/upload-artifact@v4
         with:
