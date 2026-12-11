@@ -30,7 +30,9 @@ use it for daily driving, keep debug for logs.
 
 ## Install
 
-1. Download the artifact APK.
+1. Download the APK:
+   https://github.com/XKILLER2006Y/oc-infinite-android/releases/download/app-v0.1.0/app-release.apk
+   (or open **Releases** and take the newest `app-*` APK).
 2. Allow install from unknown sources.
 3. Install `OC Infinite`.
 
