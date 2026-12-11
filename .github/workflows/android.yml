@@ -3,6 +3,8 @@ name: android
 on:
   push:
     branches: [main]
+    tags:
+      - "app-*"
   pull_request:
   workflow_dispatch:
 
@@ -65,6 +67,24 @@ jobs:
           name: oc-infinite-mobile-release
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: warn
+
+      # Tag app-* to publish the installable APK as a release asset, so the
+      # phone can download it directly instead of unzipping an Actions artifact.
+      - name: Publish app release
+        if: startsWith(github.ref, 'refs/tags/app-')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          apk=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$apk" --clobber
+          else
+            gh release create "$tag" "$apk" \
+              --title "OC Infinite $tag" \
+              --notes "Native Android client with the engine running on the phone. Install the APK, then follow the README engine steps."
+          fi
 
       - name: Upload build reports
         if: failure()
