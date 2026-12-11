@@ -37,7 +37,6 @@ class EngineManager(private val context: Context) {
 
         private const val HOME = "/data/data/com.termux/files/home"
         private const val PREFIX = "/data/data/com.termux/files/usr"
-        private const val ENGINE_DIR = "$HOME/.oc-infinite"
     }
 
     private val probeClient = OkHttpClient.Builder()
@@ -82,7 +81,7 @@ class EngineManager(private val context: Context) {
             return EngineState(EngineStatus.NotInstalled, false, "Install Termux first")
         }
         return try {
-            runInTermux(BOOTSTRAP)
+            runInTermux(EngineScript.bootstrap(BUNDLE_URL))
             EngineState(EngineStatus.Starting, true, "Starting engine")
         } catch (e: SecurityException) {
             EngineState(EngineStatus.Error, true, "Allow external commands in Termux (termux.properties: allow-external-apps=true)")
@@ -118,7 +117,7 @@ class EngineManager(private val context: Context) {
         }
     }
 
-    fun bootstrapScript(): String = BOOTSTRAP
+    fun bootstrapScript(): String = EngineScript.bootstrap(BUNDLE_URL)
 
     private fun runInTermux(script: String) {
         val intent = Intent().apply {
@@ -132,33 +131,4 @@ class EngineManager(private val context: Context) {
         }
         context.startService(intent)
     }
-
-    private val BOOTSTRAP: String
-        get() = """
-            set -u
-            mkdir -p "$ENGINE_DIR"
-            exec >>"$ENGINE_DIR/engine.log" 2>&1
-            echo "=== $(date) start ==="
-
-            if [ ! -x "$PREFIX/bin/node" ]; then
-              pkg install -y nodejs-lts || { echo "node install failed"; exit 1; }
-            fi
-
-            if [ ! -f "$ENGINE_DIR/app/opencode.js" ]; then
-              echo "downloading engine bundle"
-              pkg install -y curl tar >/dev/null 2>&1
-              rm -rf "$ENGINE_DIR/app" "$ENGINE_DIR/bundle.tar.gz"
-              curl -L --fail -o "$ENGINE_DIR/bundle.tar.gz" "$BUNDLE_URL" || { echo "bundle download failed"; exit 1; }
-              mkdir -p "$ENGINE_DIR/app"
-              tar -xzf "$ENGINE_DIR/bundle.tar.gz" -C "$ENGINE_DIR/app" || { echo "bundle extract failed"; exit 1; }
-            fi
-
-            cd "$ENGINE_DIR/app"
-            if pgrep -f "opencode.js serve" >/dev/null 2>&1; then
-              echo "engine already running"
-              exit 0
-            fi
-            echo "starting engine on 127.0.0.1:$PORT"
-            exec node ./opencode.js serve --hostname 127.0.0.1 --port $PORT
-        """.trimIndent()
 }

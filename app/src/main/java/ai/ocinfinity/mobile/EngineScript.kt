@@ -2,12 +2,13 @@ package ai.ocinfinity.mobile
 
 /**
  * The Termux bootstrap the phone runs. Pure on purpose: the exact text the user
- * copies is the exact text we execute, and both are unit-tested.
+ * copies is the exact text we execute, so the two can never drift.
  */
 object EngineScript {
     const val PORT = 4096
     const val HOME = "/data/data/com.termux/files/home"
     const val PREFIX = "/data/data/com.termux/files/usr"
+    const val ENTRY = "opencode.mjs"
 
     fun bootstrap(
         bundleUrl: String,
@@ -23,10 +24,11 @@ object EngineScript {
             echo "=== $(date) start ==="
 
             if [ ! -x "$prefix/bin/node" ]; then
+              echo "installing node"
               pkg install -y nodejs-lts || { echo "node install failed"; exit 1; }
             fi
 
-            if [ ! -f "$engineDir/app/opencode.js" ]; then
+            if [ ! -f "$engineDir/app/$ENTRY" ]; then
               echo "downloading engine bundle"
               pkg install -y curl tar >/dev/null 2>&1
               rm -rf "$engineDir/app" "$engineDir/bundle.tar.gz"
@@ -36,12 +38,12 @@ object EngineScript {
             fi
 
             cd "$engineDir/app"
-            if pgrep -f "opencode.js serve" >/dev/null 2>&1; then
+            if pgrep -f "$ENTRY serve" >/dev/null 2>&1; then
               echo "engine already running"
               exit 0
             fi
             echo "starting engine on 127.0.0.1:$port"
-            exec node ./opencode.js serve --hostname 127.0.0.1 --port $port
+            exec node "./$ENTRY" serve --hostname 127.0.0.1 --port $port
         """.trimIndent()
     }
 }

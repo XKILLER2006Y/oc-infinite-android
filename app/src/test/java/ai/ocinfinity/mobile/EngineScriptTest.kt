@@ -1,0 +1,43 @@
+package ai.ocinfinity.mobile
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class EngineScriptTest {
+    private val script = EngineScript.bootstrap("https://example.test/engine.tar.gz")
+
+    @Test
+    fun `installs node before downloading the bundle`() {
+        val install = script.indexOf("pkg install -y nodejs-lts")
+        val download = script.indexOf("curl -L --fail")
+        assertTrue("node install must come first", install in 0 until download)
+    }
+
+    @Test
+    fun `downloads the published bundle once`() {
+        assertTrue(script.contains("https://example.test/engine.tar.gz"))
+        assertTrue(script.contains("if [ ! -f \"\$engineDir/app/${EngineScript.ENTRY}\" ]"))
+    }
+
+    @Test
+    fun `runs the node entry on loopback`() {
+        assertTrue(script.contains("exec node \"./${EngineScript.ENTRY}\" serve --hostname 127.0.0.1 --port ${EngineScript.PORT}"))
+    }
+
+    @Test
+    fun `does not double start an engine`() {
+        assertTrue(script.contains("pgrep -f \"${EngineScript.ENTRY} serve\""))
+    }
+
+    @Test
+    fun `logs to a file the user can read`() {
+        assertTrue(script.contains("exec >>\"\$engineDir/engine.log\" 2>&1"))
+    }
+
+    @Test
+    fun `custom port is honoured`() {
+        val custom = EngineScript.bootstrap("https://example.test/e.tgz", port = 5000)
+        assertTrue(custom.contains("--port 5000"))
+    }
+}

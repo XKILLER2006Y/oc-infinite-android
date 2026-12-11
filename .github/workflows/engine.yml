@@ -1,7 +1,8 @@
 name: engine
 
-# Stage 2: build the OpenCode Infinite CLI as a Node bundle for Android.
-# Nothing here runs on the developer machine; the artifact is what the phone downloads.
+# Builds the OpenCode Infinite CLI as a single-file Node bundle for the phone.
+# The runner does the heavy lifting; the phone downloads one tarball and runs it
+# under Termux' Node. Nothing here executes on the developer machine.
 
 on:
   workflow_dispatch:
@@ -9,10 +10,16 @@ on:
     tags:
       - "engine-*"
 
+permissions:
+  contents: write
+
+env:
+  OPENCODE_TARGET: linux-arm64
+
 jobs:
   bundle:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - name: Clone upstream
         run: git clone --depth 1 https://gitlab.com/jekooo/opencode-infinite.git src
@@ -25,7 +32,7 @@ jobs:
         run: |
           bun --version
           node --version
-          cat src/opencode-app/package.json | head -20
+          node -p "require('./src/opencode-app/package.json').version"
 
       - name: Install workspace
         working-directory: src/opencode-app
@@ -40,38 +47,56 @@ jobs:
         run: bun run build:node -- --bundle-only
 
       - name: Inspect bundle
+        working-directory: src/opencode-app/packages/cli
         run: |
-          echo "--- artifacts"
-          find src/opencode-app/packages/cli/dist -maxdepth 4 -type f | head -100
-          echo "--- native modules"
-          find src/opencode-app/packages/cli/dist -name "*.node" | head -50 || true
+          test -f dist-node/opencode.mjs
+          ls -la dist-node
+          find dist-node -maxdepth 2 -type f | head -60
 
-      - name: Smoke test bundle
+      - name: Package for Android
+        working-directory: src/opencode-app/packages/cli
         run: |
           set -euo pipefail
-          entry=$(find src/opencode-app/packages/cli/dist -maxdepth 3 -name "*.js" -size +1M | head -1 || true)
-          echo "entry=$entry"
-          if [ -n "$entry" ]; then
-            node "$entry" --version || node "$entry" --help | head -20
-          fi
+          # Termux runs bionic; the glibc .node addons cannot load, and a hard
+          # require at startup would kill the process. Strip them so the bundle
+          # uses its JS paths, and prove the entry still boots below.
+          find dist-node -name "*.node" -print -delete
+          rm -rf dist-node/opencode-pty
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          tar -czf "$GITHUB_WORKSPACE/out/oc-engine-android-arm64.tar.gz" -C dist-node .
+          ls -lh "$GITHUB_WORKSPACE/out"
+          tar -tzf "$GITHUB_WORKSPACE/out/oc-engine-android-arm64.tar.gz" | head -30
+          tar -tzf "$GITHUB_WORKSPACE/out/oc-engine-android-arm64.tar.gz" | grep -qx "opencode.mjs"
 
-      - name: Package
+      - name: Smoke test without native addons
+        working-directory: src/opencode-app/packages/cli
         run: |
-          mkdir -p out
-          if [ -d src/opencode-app/packages/cli/dist/node ]; then
-            tar -czf out/oc-engine-android-arm64.tar.gz -C src/opencode-app/packages/cli/dist/node .
-          else
-            tar -czf out/oc-engine-android-arm64.tar.gz -C src/opencode-app/packages/cli/dist .
-          fi
-          ls -lh out
+          set -euo pipefail
+          node dist-node/opencode.mjs --version
+          node dist-node/opencode.mjs --help | head -20
 
       - uses: actions/upload-artifact@v4
         with:
           name: oc-engine-bundle
-          path: out/*.tar.gz
-          if-no-files-found: warn
+          path: out/oc-engine-android-arm64.tar.gz
+          if-no-files-found: error
 
-      - name: Upload logs on failure
+      - name: Publish release asset
+        if: startsWith(github.ref, 'refs/tags/engine-')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" out/oc-engine-android-arm64.tar.gz --clobber
+          else
+            gh release create "$tag" out/oc-engine-android-arm64.tar.gz \
+              --title "Engine $tag" \
+              --notes "Node bundle for the on-device engine (Android arm64, Termux runtime)."
+          fi
+
+      - name: Upload build logs
         if: failure()
         uses: actions/upload-artifact@v4
         with:

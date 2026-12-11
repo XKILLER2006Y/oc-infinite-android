@@ -177,7 +177,7 @@ fun ChatScreen(vm: AppViewModel) {
                 }
             }
 
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = !followTail && ui.messages.isNotEmpty(),
                 enter = fadeIn() + scaleIn(initialScale = 0.9f),
                 exit = fadeOut() + scaleOut(targetScale = 0.9f),
