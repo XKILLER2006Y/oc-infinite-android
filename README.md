@@ -1,0 +1,57 @@
+# OC Infinite — Android
+
+A native Android surface for [OpenCode Infinite](https://gitlab.com/jekooo/opencode-infinite), built so the engine can run **on the phone itself** — no laptop, no cable.
+
+The app is a Material 3 client for the OpenCode server protocol, plus an engine manager that provisions and runs the real engine on-device through Termux.
+
+## What works
+
+- Sessions: list, search, create, rename, delete, live busy state
+- Chat: streaming replies, reasoning blocks, tool cards with input/output, cost per message
+- Permissions: allow once / always / reject, inline above the composer
+- Models and agents: browse and switch per session
+- Attachments: images downscaled and sent as data URLs (max 20 MB per the server rule)
+- Voice: system speech recognizer
+- Engine: probe, start, stop, bootstrap script, Termux bridge
+- Connection: on-device `127.0.0.1:4096`, LAN server with token, or pairing link
+
+## Build
+
+Every build runs on GitHub Actions. Nothing compiles on your machine.
+
+```
+Actions → android → Run workflow
+```
+
+The APK lands as the `oc-infinite-mobile-debug` artifact.
+
+## Install
+
+1. Download the artifact APK.
+2. Allow install from unknown sources.
+3. Install `OC Infinite`.
+
+## Engine on the phone
+
+The engine is the OpenCode Infinite CLI. Android cannot run the glibc build, so it runs under Termux' Node runtime:
+
+1. Install [Termux](https://f-droid.org/packages/com.termux/) (F-Droid, not Play Store).
+2. In Termux: `echo "allow-external-apps=true" >> ~/.termux/termux.properties` then restart Termux.
+3. Open the app → **Start engine**.
+4. The app installs Node, downloads the engine bundle once, and starts `opencode serve` on loopback.
+
+If you would rather drive it by hand, the app can show and copy the exact bootstrap script.
+
+## Connect to a server instead
+
+```
+opencode serve --hostname 0.0.0.0 --port 4096
+opencode service get password
+```
+
+Enter `192.168.x.x:4096` and the password, or paste a pairing link from `opencode pair`.
+
+## Docs
+
+- [`docs/PORT.md`](docs/PORT.md) — architecture, constraints, and the roadmap to a fully embedded runtime.
+- [`docs/UI.md`](docs/UI.md) — screens, states and design tokens.

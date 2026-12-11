@@ -1,0 +1,273 @@
+package ai.ocinfinity.mobile
+
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Credentials
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+
+class ApiException(message: String, val code: Int = 0) : Exception(message)
+
+class Api(val config: ServerConfig) {
+    val baseUrl: String = config.baseUrl.trimEnd('/')
+
+    private val auth: String = Credentials.basic("opencode", config.token)
+    private val jsonMedia = "application/json; charset=utf-8".toMediaType()
+
+    private val client: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
+        .callTimeout(45, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .build()
+
+    private val streamClient: OkHttpClient = client.newBuilder()
+        .readTimeout(0, TimeUnit.MILLISECONDS)
+        .callTimeout(0, TimeUnit.MILLISECONDS)
+        .build()
+
+    fun info(): ServerInfo = ServerInfo.fromJson(JSONObject(call("/api/info")))
+
+    fun latency(): Long {
+        val started = System.currentTimeMillis()
+        call("/api/info")
+        return System.currentTimeMillis() - started
+    }
+
+    fun sessions(search: String? = null, limit: Int = 60): List<SessionInfo> {
+        val query = StringBuilder("/api/session?limit=$limit&order=desc")
+        if (!search.isNullOrBlank()) {
+            query.append("&search=").append(URLEncoder.encode(search, "UTF-8"))
+        }
+        val root = JSONObject(call(query.toString()))
+        return root.arrOrNull("data")?.objects()?.map { SessionInfo.fromJson(it) } ?: emptyList()
+    }
+
+    fun createSession(title: String? = null): SessionInfo {
+        val body = JSONObject().apply { if (title != null) put("title", title) }
+        val root = JSONObject(call("/api/session", "POST", body.toString()))
+        return SessionInfo.fromJson(root.getJSONObject("data"))
+    }
+
+    fun deleteSession(sessionID: String) {
+        call("/api/session/$sessionID", "DELETE")
+    }
+
+    fun renameSession(sessionID: String, title: String) {
+        call("/api/session/$sessionID", "PATCH", JSONObject().put("title", title).toString())
+    }
+
+    fun messages(sessionID: String, limit: Int = 300): List<ChatMessage> {
+        val root = JSONObject(call("/api/session/$sessionID/message?limit=$limit"))
+        return root.arrOrNull("data")?.objects()?.mapNotNull { ChatMessage.fromJson(it) } ?: emptyList()
+    }
+
+    fun prompt(sessionID: String, text: String, files: List<JSONObject> = emptyList()) {
+        val body = JSONObject().put("text", text)
+        if (files.isNotEmpty()) body.put("files", JSONArray(files))
+        call("/api/session/$sessionID/prompt", "POST", body.toString())
+    }
+
+    fun interrupt(sessionID: String) {
+        call("/api/session/$sessionID/interrupt", "POST", "{}")
+    }
+
+    fun permissions(sessionID: String): List<PermissionRequest> {
+        val root = JSONObject(call("/api/session/$sessionID/permission"))
+        return root.arrOrNull("data")?.objects()?.map { PermissionRequest.fromJson(it) } ?: emptyList()
+    }
+
+    fun replyPermission(sessionID: String, requestID: String, decision: String) {
+        call(
+            "/api/session/$sessionID/permission/$requestID/reply",
+            "POST",
+            JSONObject().put("decision", decision).toString(),
+        )
+    }
+
+    fun models(): List<ModelInfo> {
+        val root = JSONObject(call("/api/model"))
+        return root.arrOrNull("data")?.objects()?.map { ModelInfo.fromJson(it) } ?: emptyList()
+    }
+
+    fun providers(): List<ProviderInfo> {
+        val root = JSONObject(call("/api/provider"))
+        return root.arrOrNull("data")?.objects()?.map { ProviderInfo.fromJson(it) } ?: emptyList()
+    }
+
+    fun agents(): List<AgentInfo> {
+        val root = JSONObject(call("/api/agent"))
+        return root.arrOrNull("data")?.objects()?.map { AgentInfo.fromJson(it) } ?: emptyList()
+    }
+
+    fun selectModel(sessionID: String, providerID: String, modelID: String) {
+        val model = JSONObject().put("id", modelID).put("providerID", providerID)
+        call("/api/session/$sessionID/model", "POST", JSONObject().put("model", model).toString())
+    }
+
+    fun selectAgent(sessionID: String, agentID: String) {
+        call("/api/session/$sessionID/agent", "POST", JSONObject().put("agent", agentID).toString())
+    }
+
+    fun usageLimits(): String? {
+        return try {
+            val root = JSONObject(call("/api/experimental/usage/limits"))
+            root.opt("data")?.takeIf { it != JSONObject.NULL }?.toString()
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    fun eventStream(
+        onOpen: () -> Unit,
+        onEvent: (JSONObject) -> Unit,
+        onClosed: (Throwable?) -> Unit,
+    ): Call {
+        val request = Request.Builder()
+            .url("$baseUrl/api/event")
+            .header("Authorization", auth)
+            .header("Accept", "text/event-stream")
+            .get()
+            .build()
+        val call = streamClient.newCall(request)
+        call.enqueue(object : Callback {
+            override fun onFailure(c: Call, e: IOException) {
+                onClosed(e)
+            }
+
+            override fun onResponse(c: Call, response: Response) {
+                if (!response.isSuccessful) {
+                    response.close()
+                    onClosed(ApiException("Event stream refused (${response.code})", response.code))
+                    return
+                }
+                onOpen()
+                try {
+                    response.use { resp ->
+                        val source = resp.body?.source()
+                        if (source == null) {
+                            onClosed(ApiException("Event stream had no body"))
+                            return
+                        }
+                        val data = StringBuilder()
+                        while (true) {
+                            val line = source.readUtf8Line() ?: break
+                            when {
+                                line.isEmpty() -> {
+                                    if (data.isNotEmpty()) {
+                                        val raw = data.toString()
+                                        data.setLength(0)
+                                        runCatching { onEvent(JSONObject(raw)) }
+                                    }
+                                }
+
+                                line.startsWith("data:") -> {
+                                    if (data.isNotEmpty()) data.append('\n')
+                                    data.append(line.removePrefix("data:").trimStart())
+                                }
+                            }
+                        }
+                    }
+                    onClosed(null)
+                } catch (e: Exception) {
+                    onClosed(e)
+                }
+            }
+        })
+        return call
+    }
+
+    private fun buildRequest(path: String, method: String, body: String?): Request {
+        val builder = Request.Builder()
+            .url(baseUrl + path)
+            .header("Authorization", auth)
+            .header("Accept", "application/json")
+        when (method) {
+            "GET" -> builder.get()
+            "DELETE" -> builder.delete()
+            else -> builder.method(method, (body ?: "{}").toRequestBody(jsonMedia))
+        }
+        return builder.build()
+    }
+
+    private fun call(path: String, method: String = "GET", body: String? = null): String {
+        return try {
+            client.newCall(buildRequest(path, method, body)).execute().use { response ->
+                val text = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    throw ApiException(readError(text, response.code), response.code)
+                }
+                text
+            }
+        } catch (e: ApiException) {
+            throw e
+        } catch (e: Exception) {
+            throw ApiException(e.message ?: "Cannot reach the server", 0)
+        }
+    }
+
+    private fun readError(text: String, code: Int): String {
+        if (text.isBlank()) return "Server returned $code"
+        return try {
+            val obj = JSONObject(text)
+            obj.str("message") ?: obj.str("_tag") ?: obj.str("error") ?: "Server returned $code"
+        } catch (e: Exception) {
+            text.take(300)
+        }
+    }
+
+    companion object {
+        /** Redeems a pairing code from `opencode pair` / the desktop "pair" action. */
+        fun redeemPairing(baseUrl: String, code: String): String {
+            val client = OkHttpClient.Builder()
+                .connectTimeout(12, TimeUnit.SECONDS)
+                .readTimeout(20, TimeUnit.SECONDS)
+                .build()
+            val request = Request.Builder()
+                .url("${baseUrl.trimEnd('/')}/auth/connect/${code.trim()}")
+                .header("Accept", "application/json")
+                .get()
+                .build()
+            client.newCall(request).execute().use { response ->
+                val text = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    throw ApiException("Pairing code rejected (${response.code})", response.code)
+                }
+                val root = JSONObject(text)
+                return root.orEmpty("token")
+            }
+        }
+
+        /** Accepts a full pairing link, an `http://host:port/auth/connect/<code>` URL, or `host:port code`. */
+        fun parsePairingInput(input: String): Pair<String, String>? {
+            val trimmed = input.trim()
+            if (trimmed.isEmpty()) return null
+            val marker = "/auth/connect/"
+            val index = trimmed.indexOf(marker)
+            if (index > 0) {
+                val base = trimmed.substring(0, index)
+                val code = trimmed.substring(index + marker.length)
+                    .substringBefore('?')
+                    .substringBefore('#')
+                    .trim('/')
+                if (base.isNotEmpty() && code.isNotEmpty()) return base to code
+            }
+            return null
+        }
+
+        fun normalizeBaseUrl(raw: String): String {
+            val trimmed = raw.trim().trimEnd('/')
+            if (trimmed.isEmpty()) return ""
+            return if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) trimmed else "http://$trimmed"
+        }
+    }
+}

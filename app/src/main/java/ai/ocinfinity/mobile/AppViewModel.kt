@@ -1,0 +1,704 @@
+package ai.ocinfinity.mobile
+
+import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.Call
+import org.json.JSONObject
+
+enum class Screen { Connect, Sessions, Chat }
+
+data class UiState(
+    val screen: Screen = Screen.Connect,
+    val config: ServerConfig? = null,
+    val servers: List<ServerConfig> = emptyList(),
+    val connecting: Boolean = false,
+    val connectError: String? = null,
+    val info: ServerInfo? = null,
+    val sessions: List<SessionInfo> = emptyList(),
+    val sessionsLoading: Boolean = false,
+    val sessionsError: String? = null,
+    val search: String = "",
+    val session: SessionInfo? = null,
+    val messages: List<ChatMessage> = emptyList(),
+    val chatLoading: Boolean = false,
+    val chatError: String? = null,
+    val sending: Boolean = false,
+    val busy: Boolean = false,
+    val permissions: List<PermissionRequest> = emptyList(),
+    val models: List<ModelInfo> = emptyList(),
+    val providers: List<ProviderInfo> = emptyList(),
+    val agents: List<AgentInfo> = emptyList(),
+    val themeMode: Int = 0,
+    val accent: Int = 0,
+    val dynamic: Boolean = false,
+    val streamConnected: Boolean = false,
+    val latency: Long? = null,
+    val usage: String? = null,
+    val infiniteOpen: Boolean = false,
+    val settingsOpen: Boolean = false,
+    val modelSheet: Boolean = false,
+    val agentSheet: Boolean = false,
+    val serversSheet: Boolean = false,
+    val helpOpen: Boolean = false,
+    val toast: String? = null,
+    val generation: Int = 0,
+    val engine: EngineState = EngineState(),
+    val engineSheet: Boolean = false,
+) {
+    val connected: Boolean get() = config != null && info != null
+}
+
+class AppViewModel(app: Application) : AndroidViewModel(app) {
+    private val prefs: Prefs = (app as OcApp).prefs
+    private val engine = EngineManager(app)
+    private var api: Api? = null
+    private var eventsCall: Call? = null
+    private var streamGeneration = 0
+    private var chatDebounce: Job? = null
+    private var sessionsDebounce: Job? = null
+    private var pollJob: Job? = null
+
+    var ui by mutableStateOf(initialState())
+        private set
+
+    private fun initialState(): UiState {
+        val servers = prefs.servers
+        val active = servers.firstOrNull { it.id == prefs.activeId } ?: servers.firstOrNull()
+        return UiState(
+            servers = servers,
+            config = active,
+            screen = if (active == null) Screen.Connect else Screen.Sessions,
+            themeMode = prefs.themeMode,
+            accent = prefs.accent,
+            dynamic = prefs.dynamicColor,
+        )
+    }
+
+    init {
+        val active = ui.config
+        if (active != null) {
+            api = Api(active)
+            boot()
+        }
+        probeEngine()
+    }
+
+    // ---- on-device engine ----
+
+    fun probeEngine() {
+        viewModelScope.launch {
+            val state = withContext(Dispatchers.IO) { engine.probe() }
+            ui = ui.copy(engine = state)
+            if (state.status == EngineStatus.Running && ui.config == null) {
+                val local = ServerConfig(
+                    id = EngineManager.LOCAL_URL,
+                    label = "On this phone",
+                    baseUrl = EngineManager.LOCAL_URL,
+                    token = "",
+                )
+                connect(local)
+            }
+        }
+    }
+
+    fun startEngine() {
+        ui = ui.copy(engine = ui.engine.copy(busy = true))
+        viewModelScope.launch {
+            val started = withContext(Dispatchers.IO) { engine.start() }
+            ui = ui.copy(engine = started.copy(busy = false))
+            if (started.status == EngineStatus.Error || started.status == EngineStatus.NotInstalled) {
+                ui = ui.copy(toast = started.detail)
+                return@launch
+            }
+            waitForEngine()
+        }
+    }
+
+    private suspend fun waitForEngine() {
+        var attempts = 0
+        while (attempts < 45) {
+            delay(2000)
+            val state = withContext(Dispatchers.IO) { engine.probe() }
+            ui = ui.copy(engine = state)
+            if (state.status == EngineStatus.Running) {
+                val local = ServerConfig(
+                    id = EngineManager.LOCAL_URL,
+                    label = "On this phone",
+                    baseUrl = EngineManager.LOCAL_URL,
+                    token = "",
+                )
+                connect(local)
+                return
+            }
+            attempts++
+        }
+        ui = ui.copy(
+            engine = ui.engine.copy(status = EngineStatus.Error, detail = "Engine did not answer on 127.0.0.1:$PORT"),
+            toast = "Engine did not start. Open Termux to read the log.",
+        )
+    }
+
+    fun stopEngine() {
+        viewModelScope.launch {
+            val state = withContext(Dispatchers.IO) { engine.stop() }
+            ui = ui.copy(engine = state)
+            delay(1200)
+            probeEngine()
+        }
+    }
+
+    fun openEngineSheet() {
+        ui = ui.copy(engineSheet = true)
+        probeEngine()
+    }
+
+    fun closeEngineSheet() {
+        ui = ui.copy(engineSheet = false)
+    }
+
+    fun openTermux() {
+        if (!engine.openTermux()) ui = ui.copy(toast = "Termux is not installed")
+    }
+
+    fun installTermux() {
+        if (!engine.installTermux()) ui = ui.copy(toast = "Could not open the Termux download page")
+    }
+
+    fun copyEngineScript(): String = engine.bootstrapScript()
+
+    fun connectLocal() {
+        connect(
+            ServerConfig(
+                id = EngineManager.LOCAL_URL,
+                label = "On this phone",
+                baseUrl = EngineManager.LOCAL_URL,
+                token = "",
+            ),
+        )
+    }
+
+    private fun boot() {
+        viewModelScope.launch {
+            ui = ui.copy(connecting = true)
+            try {
+                val api = api ?: return@launch
+                val info = withContext(Dispatchers.IO) { api.info() }
+                ui = ui.copy(info = info, connecting = false, connectError = null)
+                startStream()
+                refreshSessions()
+                loadCatalog()
+                startPolling()
+            } catch (e: Exception) {
+                ui = ui.copy(
+                    connecting = false,
+                    connectError = e.message ?: "Connection failed",
+                    screen = Screen.Connect,
+                    config = null,
+                )
+            }
+        }
+    }
+
+    // ---- connection ----
+
+    fun connect(config: ServerConfig) {
+        val clean = config.copy(baseUrl = Api.normalizeBaseUrl(config.baseUrl))
+        if (clean.baseUrl.isEmpty()) {
+            ui = ui.copy(connectError = "Enter the server address first")
+            return
+        }
+        stopStream()
+        prefs.save(clean)
+        api = Api(clean)
+        ui = ui.copy(
+            config = clean,
+            servers = prefs.servers,
+            screen = Screen.Sessions,
+            session = null,
+            messages = emptyList(),
+            connectError = null,
+            generation = ui.generation + 1,
+        )
+        boot()
+    }
+
+    fun pair(input: String) {
+        val parsed = Api.parsePairingInput(input)
+        if (parsed == null) {
+            ui = ui.copy(connectError = "Paste the full pairing link, for example http://192.168.1.9:4096/auth/connect/CODE")
+            return
+        }
+        ui = ui.copy(connecting = true, connectError = null)
+        viewModelScope.launch {
+            try {
+                val token = withContext(Dispatchers.IO) { Api.redeemPairing(parsed.first, parsed.second) }
+                if (token.isBlank()) throw ApiException("The server did not return a token")
+                val label = parsed.first.removePrefix("http://").removePrefix("https://")
+                connect(
+                    ServerConfig(
+                        id = parsed.first,
+                        label = label,
+                        baseUrl = parsed.first,
+                        token = token,
+                    ),
+                )
+            } catch (e: Exception) {
+                ui = ui.copy(connecting = false, connectError = e.message ?: "Pairing failed")
+            }
+        }
+    }
+
+    fun switchServer(id: String) {
+        val server = ui.servers.firstOrNull { it.id == id } ?: return
+        connect(server.copy(baseUrl = server.baseUrl))
+    }
+
+    fun deleteServer(id: String) {
+        prefs.remove(id)
+        val remaining = prefs.servers
+        val active = remaining.firstOrNull { it.id == prefs.activeId }
+        ui = ui.copy(servers = remaining, serversSheet = active != null)
+        if (id == ui.config?.id) {
+            stopStream()
+            api = null
+            if (active == null) {
+                ui = ui.copy(config = null, info = null, screen = Screen.Connect, sessions = emptyList())
+            } else {
+                connect(active)
+            }
+        }
+    }
+
+    fun signOut() {
+        stopStream()
+        api = null
+        prefs.activeId = null
+        ui = ui.copy(
+            config = null,
+            info = null,
+            screen = Screen.Connect,
+            sessions = emptyList(),
+            messages = emptyList(),
+            session = null,
+            servers = prefs.servers,
+        )
+    }
+
+    // ---- sessions ----
+
+    fun setSearch(text: String) {
+        ui = ui.copy(search = text)
+        sessionsDebounce?.cancel()
+        sessionsDebounce = viewModelScope.launch {
+            delay(320)
+            refreshSessions(showLoading = false)
+        }
+    }
+
+    fun refreshSessions(showLoading: Boolean = true) {
+        val api = api ?: return
+        if (showLoading) ui = ui.copy(sessionsLoading = true, sessionsError = null)
+        viewModelScope.launch {
+            try {
+                val list = withContext(Dispatchers.IO) { api.sessions(ui.search, 80) }
+                ui = ui.copy(sessions = list, sessionsLoading = false, sessionsError = null)
+            } catch (e: Exception) {
+                ui = ui.copy(sessionsLoading = false, sessionsError = e.message ?: "Could not load sessions")
+            }
+        }
+    }
+
+    fun newSession() {
+        val api = api ?: return
+        viewModelScope.launch {
+            try {
+                val session = withContext(Dispatchers.IO) { api.createSession() }
+                ui = ui.copy(sessions = listOf(session) + ui.sessions)
+                openSession(session)
+            } catch (e: Exception) {
+                ui = ui.copy(toast = e.message ?: "Could not create a session")
+            }
+        }
+    }
+
+    fun deleteSession(session: SessionInfo) {
+        val api = api ?: return
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { api.deleteSession(session.id) }
+                ui = ui.copy(sessions = ui.sessions.filterNot { it.id == session.id })
+                if (ui.session?.id == session.id) closeSession()
+            } catch (e: Exception) {
+                ui = ui.copy(toast = e.message ?: "Delete failed")
+            }
+        }
+    }
+
+    fun renameSession(session: SessionInfo, title: String) {
+        val api = api ?: return
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { api.renameSession(session.id, title) }
+                val updated = ui.sessions.map { if (it.id == session.id) it.copy(title = title) else it }
+                ui = ui.copy(
+                    sessions = updated,
+                    session = if (ui.session?.id == session.id) ui.session?.copy(title = title) else ui.session,
+                )
+            } catch (e: Exception) {
+                ui = ui.copy(toast = e.message ?: "Rename failed")
+            }
+        }
+    }
+
+    // ---- chat ----
+
+    fun openSession(session: SessionInfo) {
+        ui = ui.copy(
+            session = session,
+            screen = Screen.Chat,
+            messages = emptyList(),
+            chatLoading = true,
+            chatError = null,
+            permissions = emptyList(),
+            busy = session.busy,
+            generation = ui.generation + 1,
+        )
+        refreshChat()
+        loadPermissions()
+        loadCatalog()
+    }
+
+    fun closeSession() {
+        ui = ui.copy(session = null, screen = Screen.Sessions, messages = emptyList(), permissions = emptyList())
+        refreshSessions(showLoading = false)
+    }
+
+    fun refreshChat() {
+        val api = api ?: return
+        val session = ui.session ?: return
+        viewModelScope.launch {
+            try {
+                val messages = withContext(Dispatchers.IO) { api.messages(session.id) }
+                val permissions = withContext(Dispatchers.IO) { api.permissions(session.id) }
+                val running = messages.lastOrNull()?.let { it.role == Role.Assistant && !it.completed } ?: false
+                if (ui.session?.id == session.id) {
+                    ui = ui.copy(
+                        messages = messages,
+                        chatLoading = false,
+                        chatError = null,
+                        permissions = permissions,
+                        busy = running,
+                    )
+                }
+            } catch (e: Exception) {
+                if (ui.session?.id == session.id) {
+                    ui = ui.copy(chatLoading = false, chatError = e.message ?: "Could not load the conversation")
+                }
+            }
+        }
+    }
+
+    fun send(text: String, files: List<JSONObject> = emptyList()) {
+        val api = api ?: return
+        val session = ui.session ?: return
+        if (text.isBlank() && files.isEmpty()) return
+        ui = ui.copy(sending = true, busy = true)
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { api.prompt(session.id, text, files) }
+                ui = ui.copy(sending = false)
+                delay(250)
+                refreshChat()
+                refreshSessions(showLoading = false)
+            } catch (e: Exception) {
+                ui = ui.copy(sending = false, busy = false, toast = e.message ?: "Message failed")
+            }
+        }
+    }
+
+    fun stop() {
+        val api = api ?: return
+        val session = ui.session ?: return
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { api.interrupt(session.id) }
+                ui = ui.copy(busy = false)
+                delay(400)
+                refreshChat()
+            } catch (e: Exception) {
+                ui = ui.copy(toast = e.message ?: "Could not stop the run")
+            }
+        }
+    }
+
+    fun replyPermission(request: PermissionRequest, decision: String) {
+        val api = api ?: return
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { api.replyPermission(request.sessionID, request.id, decision) }
+                ui = ui.copy(permissions = ui.permissions.filterNot { it.id == request.id })
+                delay(300)
+                refreshChat()
+            } catch (e: Exception) {
+                ui = ui.copy(toast = e.message ?: "Permission reply failed")
+            }
+        }
+    }
+
+    fun loadPermissions() {
+        val api = api ?: return
+        val session = ui.session ?: return
+        viewModelScope.launch {
+            try {
+                val list = withContext(Dispatchers.IO) { api.permissions(session.id) }
+                if (ui.session?.id == session.id) ui = ui.copy(permissions = list)
+            } catch (e: Exception) {
+                // Permission listing is best effort; the event stream still surfaces new requests.
+            }
+        }
+    }
+
+    // ---- catalog ----
+
+    fun loadCatalog() {
+        val api = api ?: return
+        viewModelScope.launch {
+            try {
+                val models = withContext(Dispatchers.IO) { api.models() }
+                val providers = withContext(Dispatchers.IO) { api.providers() }
+                val agents = withContext(Dispatchers.IO) { api.agents() }
+                ui = ui.copy(
+                    models = models.filter { it.providerID.isNotBlank() && it.id.isNotBlank() },
+                    providers = providers,
+                    agents = agents.filter { !it.hidden && it.mode != "subagent" },
+                )
+            } catch (e: Exception) {
+                // Catalog is optional: the chat still works with whatever the session already selected.
+            }
+        }
+    }
+
+    fun selectModel(model: ModelInfo) {
+        val api = api ?: return
+        val session = ui.session ?: return
+        ui = ui.copy(modelSheet = false)
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { api.selectModel(session.id, model.providerID, model.id) }
+                ui = ui.copy(
+                    session = ui.session?.copy(providerID = model.providerID, modelID = model.id),
+                    toast = "Model set to ${model.label}",
+                )
+            } catch (e: Exception) {
+                ui = ui.copy(toast = e.message ?: "Could not switch models")
+            }
+        }
+    }
+
+    fun selectAgent(agent: AgentInfo) {
+        val api = api ?: return
+        val session = ui.session ?: return
+        ui = ui.copy(agentSheet = false)
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { api.selectAgent(session.id, agent.id) }
+                ui = ui.copy(session = ui.session?.copy(agentID = agent.id), toast = "Agent set to ${agent.name}")
+            } catch (e: Exception) {
+                ui = ui.copy(toast = e.message ?: "Could not switch agents")
+            }
+        }
+    }
+
+    // ---- diagnostics ----
+
+    fun measureLatency() {
+        val api = api ?: return
+        viewModelScope.launch {
+            try {
+                val ms = withContext(Dispatchers.IO) { api.latency() }
+                ui = ui.copy(latency = ms)
+            } catch (e: Exception) {
+                ui = ui.copy(latency = null)
+            }
+        }
+    }
+
+    fun loadUsage() {
+        val api = api ?: return
+        viewModelScope.launch {
+            val usage = withContext(Dispatchers.IO) { api.usageLimits() }
+            ui = ui.copy(usage = usage)
+        }
+    }
+
+    // ---- events ----
+
+    private fun handleEvent(event: JSONObject) {
+        val type = event.orEmpty("type")
+        if (type == "server.connected") {
+            ui = ui.copy(streamConnected = true)
+            return
+        }
+        val data = event.objOrNull("data")
+        val eventSession = data?.str("sessionID")
+            ?: data?.objOrNull("session")?.str("id")
+            ?: data?.objOrNull("info")?.str("id")
+        val relevant = type.startsWith("session.") || type.startsWith("permission.") ||
+            type.startsWith("rpc.") || type.startsWith("server.")
+        if (!relevant) return
+        if (type.startsWith("permission.")) loadPermissions()
+        val current = ui.session
+        if (current != null && (eventSession == null || eventSession == current.id)) {
+            scheduleChatRefresh()
+        }
+        if (type.startsWith("session.") && (eventSession == null || current == null || eventSession == current.id)) {
+            scheduleSessionsRefresh()
+        }
+    }
+
+    private fun scheduleChatRefresh() {
+        chatDebounce?.cancel()
+        chatDebounce = viewModelScope.launch {
+            delay(200)
+            refreshChat()
+        }
+    }
+
+    private fun scheduleSessionsRefresh() {
+        sessionsDebounce?.cancel()
+        sessionsDebounce = viewModelScope.launch {
+            delay(400)
+            refreshSessions(showLoading = false)
+        }
+    }
+
+    private fun startStream() {
+        val api = api ?: return
+        val generation = ++streamGeneration
+        eventsCall?.cancel()
+        eventsCall = api.eventStream(
+            onOpen = {
+                if (generation == streamGeneration) {
+                    viewModelScope.launch { ui = ui.copy(streamConnected = true) }
+                }
+            },
+            onEvent = { event ->
+                if (generation == streamGeneration) {
+                    viewModelScope.launch { handleEvent(event) }
+                }
+            },
+            onClosed = {
+                if (generation == streamGeneration) {
+                    viewModelScope.launch {
+                        ui = ui.copy(streamConnected = false)
+                        delay(2500)
+                        if (generation == streamGeneration && ui.config != null) startStream()
+                    }
+                }
+            },
+        )
+    }
+
+    private fun stopStream() {
+        streamGeneration++
+        eventsCall?.cancel()
+        eventsCall = null
+        ui = ui.copy(streamConnected = false)
+    }
+
+    private fun startPolling() {
+        if (pollJob?.isActive == true) return
+        pollJob = viewModelScope.launch {
+            while (isActive) {
+                delay(5000)
+                if (ui.screen == Screen.Chat && ui.busy) refreshChat()
+                if (ui.screen == Screen.Sessions) refreshSessions(showLoading = false)
+            }
+        }
+    }
+
+    // ---- ui plumbing ----
+
+    fun setThemeMode(mode: Int) {
+        prefs.themeMode = mode
+        ui = ui.copy(themeMode = mode)
+    }
+
+    fun setAccent(accent: Int) {
+        prefs.accent = accent
+        ui = ui.copy(accent = accent)
+    }
+
+    fun setDynamic(enabled: Boolean) {
+        prefs.dynamicColor = enabled
+        ui = ui.copy(dynamic = enabled)
+    }
+
+    fun openInfinite() {
+        ui = ui.copy(infiniteOpen = true, streamConnected = ui.streamConnected)
+        measureLatency()
+        loadUsage()
+    }
+
+    fun reconnect() {
+        startStream()
+        measureLatency()
+        refreshSessions(showLoading = false)
+    }
+
+    fun closeInfinite() {
+        ui = ui.copy(infiniteOpen = false)
+    }
+
+    fun openSettings() {
+        ui = ui.copy(settingsOpen = true)
+    }
+
+    fun closeSettings() {
+        ui = ui.copy(settingsOpen = false)
+    }
+
+    fun openModelSheet() {
+        if (ui.models.isEmpty()) loadCatalog()
+        ui = ui.copy(modelSheet = true)
+    }
+
+    fun openAgentSheet() {
+        if (ui.agents.isEmpty()) loadCatalog()
+        ui = ui.copy(agentSheet = true)
+    }
+
+    fun openServersSheet() {
+        ui = ui.copy(serversSheet = true)
+    }
+
+    fun closeSheets() {
+        ui = ui.copy(modelSheet = false, agentSheet = false, serversSheet = false, helpOpen = false)
+    }
+
+    fun openHelp() {
+        ui = ui.copy(helpOpen = true)
+    }
+
+    fun toast(message: String?) {
+        ui = ui.copy(toast = message)
+    }
+
+    fun dismissToast() {
+        ui = ui.copy(toast = null)
+    }
+
+    fun clearConnectError() {
+        ui = ui.copy(connectError = null)
+    }
+}

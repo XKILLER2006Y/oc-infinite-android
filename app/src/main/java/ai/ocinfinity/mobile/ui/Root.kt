@@ -1,0 +1,59 @@
+package ai.ocinfinity.mobile.ui
+
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import ai.ocinfinity.mobile.AppViewModel
+import ai.ocinfinity.mobile.Screen
+
+@Composable
+fun Root(vm: AppViewModel, link: String?) {
+    val ui = vm.ui
+    val context = LocalContext.current
+
+    LaunchedEffect(link) {
+        if (!link.isNullOrBlank()) vm.pair(link)
+    }
+
+    LaunchedEffect(ui.toast) {
+        ui.toast?.let { message ->
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            vm.dismissToast()
+        }
+    }
+
+    BackHandler(enabled = ui.screen == Screen.Chat) { vm.closeSession() }
+
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        AnimatedContent(
+            targetState = ui.screen,
+            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+            label = "screen",
+        ) { screen ->
+            when (screen) {
+                Screen.Connect -> ConnectScreen(vm)
+                Screen.Sessions -> SessionsScreen(vm)
+                Screen.Chat -> ChatScreen(vm)
+            }
+        }
+    }
+
+    if (ui.engineSheet) EngineSheet(vm)
+    if (ui.infiniteOpen) InfiniteSheet(vm)
+    if (ui.settingsOpen) SettingsSheet(vm)
+    if (ui.modelSheet) ModelSheet(vm)
+    if (ui.agentSheet) AgentSheet(vm)
+    if (ui.serversSheet) ServersSheet(vm)
+    if (ui.helpOpen) HelpSheet(vm)
+}
