@@ -31,9 +31,13 @@ class EngineManager(private val context: Context) {
         const val LOCAL_URL = "http://127.0.0.1:4096"
         const val PORT = 4096
 
-        /** Release asset produced by the `engine` CI workflow. */
+        /**
+         * Release asset produced by the `engine` CI workflow. Pinned to a tag on
+         * purpose: `/releases/latest` resolves to whichever release is newest,
+         * which may be an app release that does not carry this asset.
+         */
         const val BUNDLE_URL =
-            "https://github.com/XKILLER2006Y/oc-infinite-android/releases/latest/download/oc-engine-android-arm64.tar.gz"
+            "https://github.com/XKILLER2006Y/oc-infinite-android/releases/download/engine-v0.1.0/oc-engine-android-arm64.tar.gz"
 
         private const val HOME = "/data/data/com.termux/files/home"
         private const val PREFIX = "/data/data/com.termux/files/usr"
