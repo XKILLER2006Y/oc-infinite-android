@@ -138,6 +138,8 @@ fun ChatScreen(vm: AppViewModel) {
             onDelete = { confirmDelete = true },
         )
 
+        Hairline()
+
         ui.chatError?.let { error ->
             Row(
                 modifier = Modifier

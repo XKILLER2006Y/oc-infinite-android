@@ -254,6 +254,7 @@ private fun EngineStatusCard(ui: UiState) {
             InfoRow("Address", "127.0.0.1:${EngineManager.PORT}", mono = true)
             if (engine.pid != null) InfoRow("PID", engine.pid.toString(), mono = true)
             InfoRow("Termux", if (engine.termuxInstalled) "installed" else "not installed")
+            InfoRow("Bundle", EngineManager.BUNDLE_URL.substringAfterLast('/'), mono = true)
             InfoRow("App link", ui.config?.host ?: "no server selected", mono = true)
         }
     }

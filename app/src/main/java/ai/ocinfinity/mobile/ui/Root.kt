@@ -6,6 +6,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -51,7 +53,14 @@ fun Root(vm: AppViewModel, link: String?) {
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         AnimatedContent(
             targetState = ui.screen,
-            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+            transitionSpec = {
+                val forward = targetState.ordinal > initialState.ordinal
+                val enter = slideInHorizontally(tween(260)) { width -> if (forward) width / 5 else -width / 5 } +
+                    fadeIn(tween(220))
+                val exit = slideOutHorizontally(tween(200)) { width -> if (forward) -width / 5 else width / 5 } +
+                    fadeOut(tween(160))
+                enter togetherWith exit
+            },
             label = "screen",
         ) { screen ->
             when (screen) {
