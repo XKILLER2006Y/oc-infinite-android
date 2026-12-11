@@ -19,15 +19,41 @@ So a port is not "wrap the Electron app". It is: get a Node runtime on the phone
 ┌─────────────────────────────── Android app ───────────────────────────────┐
 │  Compose UI  ──  AppViewModel  ──  Api (OkHttp)  ──  SSE /api/event        │
 │                        │                                                  │
-│                        └──  EngineManager  ──  Termux RUN_COMMAND bridge   │
-└───────────────────────────────┬───────────────────────────────────────────┘
-                                │  127.0.0.1:4096
-┌───────────────────────────────▼───────────────────────────────────────────┐
-│  Termux: Node + opencode serve + (later) infinite-core .so                 │
-└───────────────────────────────────────────────────────────────────────────┘
+│                        └──  EngineManager ── EngineRuntime (ProcessBuilder)│
+│                                   │ forever-on foreground EngineService    │
+│                                   ▼                                       │
+│  nativeLibraryDir/libnode_exec.so  (Termux Node, sonames rewritten)        │
+│  filesDir/engine/opencode.mjs + assets   (engine bundle from APK assets)   │
+│                                   │ 127.0.0.1:4096                         │
+└───────────────────────────────────┴───────────────────────────────────────┘
 ```
 
 The app never proxies prompts. It talks to the server directly, the way the desktop window does, so sessions, permissions and tool calls are the same objects.
+
+## How Node runs without Termux
+
+Android forbids executing files from writable app storage, but still allows
+executing the app's own native libraries, and the app's linker namespace already
+searches `nativeLibraryDir` for dependencies. That is the whole trick:
+
+1. `runtime` workflow fetches Termux's `nodejs-lts` package and its shared
+   libraries (`openssl`, `c-ares`, `libicu`, `libsqlite`, `zlib`, `libc++`).
+   Termux builds against bionic with the NDK, which is exactly Android's libc.
+2. `patchelf` renames the versioned sonames (`libssl.so.3`, `libicuuc.so.79`,
+   `libz.so.1`) to plain `lib*.so` — the only names an APK can carry — rewrites
+   each library's RPATH to `$ORIGIN`, and verifies the dependency closure.
+3. The runtime is published as `node-runtime-{aarch64,x86_64}.tar.gz`.
+4. `fetch-engine.sh` stages those tarballs into `app/src/main/jniLibs/<abi>/`
+   and the engine bundle into `app/src/main/assets/engine/`.
+5. On first engine start the app copies the bundle to `filesDir/engine`, then
+   runs `libnode_exec.so opencode.mjs serve --hostname 127.0.0.1 --port 4096`
+   with `HOME`, `TMPDIR`, `OPENCODE_PASSWORD` and the bundled CA store.
+6. A foreground service owns the process lifetime so Android does not reap it
+   when the app is backgrounded.
+
+OpenSSL has no system trust store on Android, so the APK ships Mozilla's roots
+and the engine gets `SSL_CERT_FILE`. Without that, provider HTTPS fails with a
+self-signed-certificate error even though the network is fine.
 
 ## Protocol used
 
@@ -46,61 +72,67 @@ Taken from `packages/protocol/openapi.json` in the upstream repository.
 | usage limits | `GET /api/experimental/usage/limits` |
 | pairing | `GET /auth/connect/{code}` → `{ token }` |
 
-Auth is HTTP Basic with username `opencode` and the server password as the password, which is what the server's own auth layer expects. For the on-device engine the app generates a 32-byte URL-safe credential on first run, stores it in `SharedPreferences`, exports it as `OPENCODE_PASSWORD` in the Termux launch script, and uses it for HTTP and SSE. Localhost needs no pairing.
+Auth is HTTP Basic with username `opencode` and the server password as the password, which is what the server's own auth layer expects. For the on-device engine the app generates a 32-byte URL-safe credential on first run, stores it in `SharedPreferences`, exports it to the Node process as `OPENCODE_PASSWORD`, and uses it for HTTP and SSE. Localhost needs no pairing.
 
 ## Staged plan
 
-**Stage 1 — shipped in this repo**
+**Stage 1 — shipped**
 - Native client, on-device-first: default server `127.0.0.1:4096`.
-- Engine manager: probe, start, stop, bootstrap script, Termux permission flow.
-- Engine bundle is downloaded once by the bootstrap script; Node is installed by Termux.
+- Engine manager: probe, start, stop, foreground-service lifetime, log tail.
 
-**Stage 2 — engine bundle pipeline (CI)** — wired, first artifact building
+**Stage 2 — engine bundle pipeline (CI)** — shipped
 - `engine` workflow builds the CLI for Node on `linux-arm64`:
   - `bun install` the monorepo (all os/cpu optional deps)
-  - `bun run build:node -- --bundle-only` → a single `dist-node/opencode.mjs` (~16 MB)
-  - glibc `.node` addons are stripped, because Termux is bionic and a hard
-    `require` of a foreign ELF would kill the process; the bundle is smoke-tested
-    after stripping (`--version`, `--help`)
-  - publishes `oc-engine-android-arm64.tar.gz` as a release asset on `engine-*` tags
-- The app's bootstrap downloads that tarball into `~/.oc-infinite/app`, runs
-  `node ~/.oc-infinite/app/opencode.mjs serve --hostname 127.0.0.1 --port 4096`
-  from the Termux home (so the agent's project is the user's files, not the
-  bundle), and adds `--experimental-sqlite` on Node lines that still gate
-  `node:sqlite`.
+  - `bun run build:node -- --bundle-only` → a single `dist-node/opencode.mjs`
+  - glibc `.node` addons are stripped, because a hard `require` of a foreign ELF
+    would kill the process; the bundle is smoke-tested after stripping
+    (`--version`, `--help`) and booted once to answer `/api/info`
+  - publishes `oc-engine-android-arm64.tar.gz` on `engine-*` tags
 
-**Stage 2.5 — native addons that matter**
+**Stage 2.5 — embedded Node runtime** — shipped
+- `runtime` workflow repackages Termux's Node and shared libraries as Android
+  native libraries and publishes them on `runtime-*` tags.
+- The app execs Node from `nativeLibraryDir`; Termux is no longer a dependency.
+- `EngineBootTest` proves it on a real Android device: the engine answers
+  `/api/info`, lists sessions, and creates one, with no host and no Termux.
+
+**Stage 3 — native addons that matter**
 - `node-pty`, `@parcel/watcher`, `photon` and `ffi-rs` have no bionic builds.
   The server starts without them; features that need a real terminal or a
   native watcher fall back or fail soft. Rebuilding them with the NDK is the
   next pipeline step, and the app does not depend on them to chat.
 
-**Stage 3 — embedded runtime, no Termux**
-- Ship Node as `libnode.so` in `jniLibs` (nodejs-mobile or a custom Node-for-Android build), spawn it from the app's own process, and drop the Termux dependency.
-- Same for `infinite-core` as `libinfinite-core.so`, so proxy rotation runs on the phone.
-- Bundle the JS with the APK. This is the end state: one APK, offline, no companion.
-
-**Stage 4 — polish**
-- Foreground service for the engine with a persistent notification and wake lock.
+**Stage 4 — end state**
+- `infinite-core` as `libinfinite-core.so`, so proxy rotation runs on the phone.
 - Push notifications for permission requests when the app is backgrounded.
-- Move the UI onto the shared `session-ui` package if the upstream project ever publishes a Compose Multiplatform surface.
+- Move the UI onto the shared `session-ui` package if upstream publishes a
+  Compose Multiplatform surface.
 
 ## Known limits today
 
-- Termux is a dependency in Stage 1. Without it there is no Node runtime on the phone.
-- Starting the engine requires `allow-external-apps=true` in Termux; the app explains this and can copy the bootstrap script.
-- Foregrounding the engine is manual. Stage 2 adds a service.
-- Image attachments go as data URLs. Large photos are downscaled to 1600 px / JPEG 82 before upload.
-- The event stream is treated as a hint: on any relevant event the app refetches messages, throttled. That keeps the client correct across every event type without reimplementing the projection.
+- Native addons (`node-pty`, `@parcel/watcher`, `photon`, `ffi-rs`) have no
+  bionic builds. Chat, sessions, tools and permissions work; a real terminal
+  pane does not until Stage 3.
+- The engine is a child of the app process. If Android kills the process, the
+  foreground service restarts it; the port and sessions recover from disk.
+- Provider keys are environment variables read at engine start, so a change
+  needs a restart. Key storage is app-private `SharedPreferences`, not the
+  keystore yet.
+- Image attachments go as data URLs. Large photos are downscaled to 1600 px /
+  JPEG 82 before upload.
+- The event stream is treated as a hint: on any relevant event the app refetches
+  messages, throttled. That keeps the client correct across every event type
+  without reimplementing the projection.
 
 ## Build
 
 All builds happen in GitHub Actions, on purpose. Nothing is compiled on the developer machine.
 
 ```
-.github/workflows/android.yml    → unit tests + debug APK artifact
-.github/workflows/device.yml     → emulator: Compose UI tests + screenshot
-.github/workflows/engine.yml     → oc-engine-android-arm64.tar.gz for the phone
+.github/workflows/android.yml    → unit tests + staged engine/runtime + debug/release APKs
+.github/workflows/device.yml     → emulator: Compose UI tests, EngineBootTest, screenshots
+.github/workflows/engine.yml     → oc-engine-android-arm64.tar.gz
+.github/workflows/runtime.yml    → node-runtime-{aarch64,x86_64}.tar.gz
 ```
 
 Local builds are possible with JDK 17, Android SDK 36 and Gradle 8.14.3, but they are not the supported path.
@@ -109,12 +141,13 @@ Local builds are possible with JDK 17, Android SDK 36 and Gradle 8.14.3, but the
 
 | Layer | What runs | Where |
 |---|---|---|
-| Pure logic | `EngineScriptTest`, `MarkdownParserTest`, `FmtTest`, `ApiInputTest` | `gradle :app:testDebugUnitTest` in CI |
+| Pure logic | `ApiInputTest`, `MarkdownParserTest`, `FmtTest`, `DayBucketTest` | `gradle :app:testDebugUnitTest` in CI |
 | Compilation | Kotlin + resource merge + DEX | `gradle :app:assembleDebug` in CI |
+| APK content | `libnode_exec.so`, `assets/engine/opencode.mjs`, `assets/cacert.pem` present in the built APK | `android.yml` |
 | UI on a device | `ConnectScreenTest` (hero, engine card, loopback, controls) + screenshot | `device.yml` on an API 34 emulator |
-| Engine bundle | `node opencode.mjs --version` / `--help` after stripping native addons | `engine.yml` |
-| Device | sideload, start engine, send a prompt | manual |
+| Engine on the device | `EngineBootTest`: starts Node from `nativeLibraryDir`, asserts `/api/info`, `/api/session`, creates a session | `device.yml` |
+| Engine bundle | `node opencode.mjs --version` / `--help` after stripping, then a boot that answers HTTP | `engine.yml` |
 
-The tests cover the parts that fail silently: shell bootstrap drift, markdown
-shapes models actually emit, formatting, and pairing/base-URL parsing. UI is
+The tests cover the parts that fail silently: exec of the runtime, the CA store,
+markdown shapes models actually emit, formatting, and pairing/base-URL parsing. UI is
 verified by compile plus on-device review.
