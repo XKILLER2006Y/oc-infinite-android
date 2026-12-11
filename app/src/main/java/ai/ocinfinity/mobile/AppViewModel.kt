@@ -125,11 +125,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun waitForEngine() {
-        var attempts = 0
-        while (attempts < 45) {
+        val deadline = System.currentTimeMillis() + 6 * 60_000L
+        var waited = 0L
+        while (System.currentTimeMillis() < deadline) {
             delay(2000)
+            waited += 2000
             val state = withContext(Dispatchers.IO) { engine.probe() }
-            ui = ui.copy(engine = state)
+            ui = ui.copy(
+                engine = if (state.status == EngineStatus.Running) {
+                    state
+                } else {
+                    state.copy(
+                        status = EngineStatus.Starting,
+                        busy = true,
+                        detail = "first start installs Node in Termux — ${waited / 1000}s",
+                    )
+                },
+            )
             if (state.status == EngineStatus.Running) {
                 val local = ServerConfig(
                     id = EngineManager.LOCAL_URL,
@@ -140,10 +152,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 connect(local)
                 return
             }
-            attempts++
         }
         ui = ui.copy(
-            engine = ui.engine.copy(status = EngineStatus.Error, detail = "Engine did not answer on 127.0.0.1:${EngineManager.PORT}"),
+            engine = ui.engine.copy(
+                status = EngineStatus.Error,
+                busy = false,
+                detail = "Engine did not answer on 127.0.0.1:${EngineManager.PORT}. Open Termux and read ~/.oc-infinite/engine.log.",
+            ),
             toast = "Engine did not start. Open Termux to read the log.",
         )
     }

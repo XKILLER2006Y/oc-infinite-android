@@ -23,7 +23,8 @@ Every build runs on GitHub Actions. Nothing compiles on your machine.
 Actions → android → Run workflow
 ```
 
-The APK lands as the `oc-infinite-mobile-debug` artifact.
+The job runs the unit tests, assembles the debug APK, and uploads it as the
+`oc-infinite-mobile-debug` artifact. A failed test fails the build.
 
 ## Install
 
@@ -33,14 +34,22 @@ The APK lands as the `oc-infinite-mobile-debug` artifact.
 
 ## Engine on the phone
 
-The engine is the OpenCode Infinite CLI. Android cannot run the glibc build, so it runs under Termux' Node runtime:
+The engine is the OpenCode Infinite CLI, bundled as a single Node module by the
+`engine` workflow (`dist-node/opencode.mjs`, ~16 MB). Android cannot run the
+glibc build, so it runs under Termux' Node runtime:
 
 1. Install [Termux](https://f-droid.org/packages/com.termux/) (F-Droid, not Play Store).
 2. In Termux: `echo "allow-external-apps=true" >> ~/.termux/termux.properties` then restart Termux.
 3. Open the app → **Start engine**.
-4. The app installs Node, downloads the engine bundle once, and starts `opencode serve` on loopback.
+4. The app installs Node, downloads the engine bundle once, and starts
+   `node ./opencode.mjs serve` on loopback.
 
-If you would rather drive it by hand, the app can show and copy the exact bootstrap script.
+The log lives at `~/.oc-infinite/engine.log` inside Termux. If you would rather
+drive it by hand, the engine sheet can show and copy the exact bootstrap script.
+
+Known limit: native addons (`node-pty`, `@parcel/watcher`, `photon`) have no
+bionic builds, so they are stripped from the bundle. The server starts and the
+chat works; features that need a native terminal do not. See `docs/PORT.md`.
 
 ## Connect to a server instead
 

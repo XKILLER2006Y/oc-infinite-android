@@ -55,13 +55,22 @@ Auth is HTTP Basic with username `opencode` and the server password as the passw
 - Engine manager: probe, start, stop, bootstrap script, Termux permission flow.
 - Engine bundle is downloaded once by the bootstrap script; Node is installed by Termux.
 
-**Stage 2 — engine bundle pipeline (CI)**
+**Stage 2 — engine bundle pipeline (CI)** — wired, first artifact building
 - `engine` workflow builds the CLI for Node on `linux-arm64`:
-  - `bun install` the monorepo
-  - `bun run build:node -- --bundle-only` to get a JS bundle instead of a SEA
-  - rebuild native modules against Termux' Node ABI with the NDK
-  - publish `oc-engine-android-arm64.tar.gz` as a release asset
-- The app then points at the released bundle; no compilation happens on the phone.
+  - `bun install` the monorepo (all os/cpu optional deps)
+  - `bun run build:node -- --bundle-only` → a single `dist-node/opencode.mjs` (~16 MB)
+  - glibc `.node` addons are stripped, because Termux is bionic and a hard
+    `require` of a foreign ELF would kill the process; the bundle is smoke-tested
+    after stripping (`--version`, `--help`)
+  - publishes `oc-engine-android-arm64.tar.gz` as a release asset on `engine-*` tags
+- The app's bootstrap downloads that tarball into `~/.oc-infinite/app` and runs
+  `node ./opencode.mjs serve --hostname 127.0.0.1 --port 4096`.
+
+**Stage 2.5 — native addons that matter**
+- `node-pty`, `@parcel/watcher`, `photon` and `ffi-rs` have no bionic builds.
+  The server starts without them; features that need a real terminal or a
+  native watcher fall back or fail soft. Rebuilding them with the NDK is the
+  next pipeline step, and the app does not depend on them to chat.
 
 **Stage 3 — embedded runtime, no Termux**
 - Ship Node as `libnode.so` in `jniLibs` (nodejs-mobile or a custom Node-for-Android build), spawn it from the app's own process, and drop the Termux dependency.
@@ -86,7 +95,21 @@ Auth is HTTP Basic with username `opencode` and the server password as the passw
 All builds happen in GitHub Actions, on purpose. Nothing is compiled on the developer machine.
 
 ```
-.github/workflows/android.yml    → debug APK artifact
+.github/workflows/android.yml    → unit tests + debug APK artifact
+.github/workflows/engine.yml     → oc-engine-android-arm64.tar.gz for the phone
 ```
 
-Local builds are possible with JDK 17, Android SDK 36 and Gradle 9.4.1, but they are not the supported path.
+Local builds are possible with JDK 17, Android SDK 36 and Gradle 8.14.3, but they are not the supported path.
+
+## Verification
+
+| Layer | What runs | Where |
+|---|---|---|
+| Pure logic | `EngineScriptTest`, `MarkdownParserTest`, `FmtTest`, `ApiInputTest` | `gradle :app:testDebugUnitTest` in CI |
+| Compilation | Kotlin + resource merge + DEX | `gradle :app:assembleDebug` in CI |
+| Engine bundle | `node opencode.mjs --version` / `--help` after stripping native addons | `engine.yml` |
+| Device | sideload, start engine, send a prompt | manual |
+
+The tests cover the parts that fail silently: shell bootstrap drift, markdown
+shapes models actually emit, formatting, and pairing/base-URL parsing. UI is
+verified by compile plus on-device review.

@@ -17,7 +17,7 @@ class EngineScriptTest {
     @Test
     fun `downloads the published bundle once`() {
         assertTrue(script.contains("https://example.test/engine.tar.gz"))
-        assertTrue(script.contains("if [ ! -f \"\$engineDir/app/${EngineScript.ENTRY}\" ]"))
+        assertTrue(script.contains("if [ ! -f \"${EngineScript.HOME}/.oc-infinite/app/${EngineScript.ENTRY}\" ]"))
     }
 
     @Test
@@ -32,7 +32,7 @@ class EngineScriptTest {
 
     @Test
     fun `logs to a file the user can read`() {
-        assertTrue(script.contains("exec >>\"\$engineDir/engine.log\" 2>&1"))
+        assertTrue(script.contains("exec >>\"${EngineScript.HOME}/.oc-infinite/engine.log\" 2>&1"))
     }
 
     @Test

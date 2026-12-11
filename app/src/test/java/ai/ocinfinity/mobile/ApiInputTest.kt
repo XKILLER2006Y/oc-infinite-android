@@ -1,0 +1,46 @@
+package ai.ocinfinity.mobile
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class ApiInputTest {
+    @Test
+    fun `pairing link is split into base and code`() {
+        val parsed = Api.parsePairingInput("http://192.168.1.9:4096/auth/connect/AB12CD")
+        assertEquals("http://192.168.1.9:4096", parsed?.first)
+        assertEquals("AB12CD", parsed?.second)
+    }
+
+    @Test
+    fun `pairing link tolerates query and hash`() {
+        val parsed = Api.parsePairingInput("https://host:4096/auth/connect/CODE?x=1#frag")
+        assertEquals("CODE", parsed?.second)
+    }
+
+    @Test
+    fun `pairing input rejects plain addresses`() {
+        assertNull(Api.parsePairingInput("192.168.1.9:4096"))
+        assertNull(Api.parsePairingInput(""))
+    }
+
+    @Test
+    fun `base url gets a scheme when missing`() {
+        assertEquals("http://192.168.1.9:4096", Api.normalizeBaseUrl("192.168.1.9:4096"))
+    }
+
+    @Test
+    fun `base url keeps https and drops trailing slash`() {
+        assertEquals("https://host:4096", Api.normalizeBaseUrl("https://host:4096/"))
+    }
+
+    @Test
+    fun `base url of blanks is blank`() {
+        assertEquals("", Api.normalizeBaseUrl("   "))
+    }
+
+    @Test
+    fun `server host strips scheme and slash`() {
+        assertEquals("10.0.0.5:4096", ServerConfig("id", "label", "http://10.0.0.5:4096/", "").host)
+    }
+}
