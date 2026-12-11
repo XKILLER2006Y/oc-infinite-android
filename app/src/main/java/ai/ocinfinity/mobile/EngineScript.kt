@@ -25,8 +25,10 @@ object EngineScript {
 
             if [ ! -x "$prefix/bin/node" ]; then
               echo "installing node"
+              pkg update -y >/dev/null 2>&1 || true
               pkg install -y nodejs-lts || { echo "node install failed"; exit 1; }
             fi
+            echo "node $(node --version 2>/dev/null || echo missing)"
 
             if [ ! -f "$engineDir/app/$ENTRY" ]; then
               echo "downloading engine bundle"
@@ -38,6 +40,10 @@ object EngineScript {
             fi
 
             cd "$engineDir/app"
+            if [ ! -f "$ENTRY" ]; then
+              echo "bundle is missing $ENTRY"
+              exit 1
+            fi
             if pgrep -f "$ENTRY serve" >/dev/null 2>&1; then
               echo "engine already running"
               exit 0
