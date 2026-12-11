@@ -42,9 +42,20 @@ glibc build, so it runs under Termux' Node runtime:
 
 1. Install [Termux](https://f-droid.org/packages/com.termux/) (F-Droid, not Play Store).
 2. In Termux: `echo "allow-external-apps=true" >> ~/.termux/termux.properties` then restart Termux.
-3. Open the app → **Start engine**.
-4. The app installs Node, downloads the engine bundle once, and starts
+3. Add a model provider key once, inside Termux:
+   ```
+   cd ~/.oc-infinite/app
+   node ./opencode.mjs auth login
+   ```
+   (run this after the first **Start engine**, which is what downloads the bundle)
+4. Open the app → **Start engine**.
+5. The app installs Node, downloads the engine bundle once, and starts
    `node ./opencode.mjs serve` on loopback.
+
+The app generates a device-local HTTP credential, passes it to the engine through
+the launch script, and uses it for every request. Loopback needs no pairing.
+Workspace paths: **Settings → Workspace** sets the absolute directory new sessions
+run in (blank keeps Termux home).
 
 The log lives at `~/.oc-infinite/engine.log` inside Termux. If you would rather
 drive it by hand, the engine sheet can show and copy the exact bootstrap script.
