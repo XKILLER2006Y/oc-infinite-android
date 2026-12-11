@@ -128,14 +128,24 @@ fun SessionsScreen(vm: AppViewModel) {
                     }
                 }
 
-                items(ui.sessions, key = { it.id }) { session ->
-                    SessionCard(
-                        session = session,
-                        onOpen = { vm.openSession(session) },
-                        onRename = { renameTarget = session },
-                        onDelete = { deleteTarget = session },
-                        modifier = Modifier.padding(horizontal = 20.dp),
-                    )
+                val groups = ui.sessions.groupBy { dayBucket(it.updated) }
+                groups.forEach { (label, sessions) ->
+                    item(key = "label-$label") {
+                        SectionLabel(
+                            text = label,
+                            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp),
+                            trailing = "${sessions.size}",
+                        )
+                    }
+                    items(sessions, key = { it.id }) { session ->
+                        SessionCard(
+                            session = session,
+                            onOpen = { vm.openSession(session) },
+                            onRename = { renameTarget = session },
+                            onDelete = { deleteTarget = session },
+                            modifier = Modifier.padding(horizontal = 20.dp),
+                        )
+                    }
                 }
 
                 if (ui.sessions.isNotEmpty()) {
@@ -466,4 +476,16 @@ private fun RenameDialog(session: SessionInfo, onDismiss: () -> Unit, onConfirm:
             TextButton(onClick = onDismiss) { Text("Cancel") }
         },
     )
+}
+
+internal fun dayBucket(epochMs: Long): String {
+    if (epochMs <= 0L) return "earlier"
+    val day = 24 * 60 * 60 * 1000L
+    val age = System.currentTimeMillis() - epochMs
+    return when {
+        age < day -> "today"
+        age < 2 * day -> "yesterday"
+        age < 7 * day -> "this week"
+        else -> "earlier"
+    }
 }
