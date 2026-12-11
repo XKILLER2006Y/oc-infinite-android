@@ -86,6 +86,7 @@ fun EngineSheet(vm: AppViewModel) {
         SheetHeader(
             title = "Engine on this phone",
             subtitle = "OpenCode Infinite runs here, not on a laptop.",
+            kicker = "on device",
         )
 
         val startEngine = engineStarter(vm)
@@ -268,6 +269,7 @@ fun InfiniteSheet(vm: AppViewModel) {
         SheetHeader(
             title = "Infinite",
             subtitle = "The engine's connection state, straight from the server.",
+            kicker = "runtime",
         )
 
         Surface(
@@ -331,7 +333,11 @@ fun InfiniteSheet(vm: AppViewModel) {
 fun SettingsSheet(vm: AppViewModel) {
     val ui = vm.ui
     Sheet(onDismiss = { vm.closeSettings() }) {
-        SheetHeader(title = "Settings", subtitle = "Look, server and diagnostics.")
+        SheetHeader(
+            title = "Settings",
+            subtitle = "Look, server and diagnostics.",
+            kicker = "preferences",
+        )
 
         SectionLabel("appearance")
         Spacer(Modifier.height(8.dp))
@@ -353,7 +359,7 @@ fun SettingsSheet(vm: AppViewModel) {
                 Box(
                     modifier = Modifier
                         .size(34.dp)
-                        .background(accent.dark, CircleShape)
+                        .background(accent.primary, CircleShape)
                         .clickable { vm.setAccent(index) },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -443,7 +449,11 @@ fun ModelSheet(vm: AppViewModel) {
     val ui = vm.ui
     var query by remember { mutableStateOf("") }
     Sheet(onDismiss = { vm.closeSheets() }) {
-        SheetHeader(title = "Model", subtitle = "${ui.models.size} available on this server")
+        SheetHeader(
+            title = "Model",
+            subtitle = "${ui.models.size} available on this server",
+            kicker = "model",
+        )
         OutlinedSearch(query = query, onQuery = { query = it }, placeholder = "Filter models")
 
         val filtered = ui.models.filter {
@@ -507,7 +517,11 @@ private fun ModelRow(model: ModelInfo, selected: Boolean, onClick: () -> Unit) {
 fun AgentSheet(vm: AppViewModel) {
     val ui = vm.ui
     Sheet(onDismiss = { vm.closeSheets() }) {
-        SheetHeader(title = "Agent", subtitle = "Which role handles this session")
+        SheetHeader(
+            title = "Agent",
+            subtitle = "Which role handles this session",
+            kicker = "agent",
+        )
         if (ui.agents.isEmpty()) LoadingRow("loading agents")
         ui.agents.forEach { agent ->
             AgentRow(
@@ -560,7 +574,11 @@ private fun AgentRow(agent: AgentInfo, selected: Boolean, onClick: () -> Unit) {
 fun ServersSheet(vm: AppViewModel) {
     val ui = vm.ui
     Sheet(onDismiss = { vm.closeSheets() }) {
-        SheetHeader(title = "Servers", subtitle = "Local engine or a machine you can reach")
+        SheetHeader(
+            title = "Servers",
+            subtitle = "Local engine or a machine you can reach",
+            kicker = "network",
+        )
         ui.servers.forEach { server ->
             ServerRow(
                 server = server,
@@ -609,7 +627,7 @@ private fun ServerRow(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            StatusDot(active = true, color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary)
+            StatusDot(active = true, tone = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(server.label.ifBlank { server.host }, style = MaterialTheme.typography.bodyMedium)
@@ -633,7 +651,11 @@ private fun ServerRow(
 fun HelpSheet(vm: AppViewModel) {
     val clipboard = LocalClipboardManager.current
     Sheet(onDismiss = { vm.closeSheets() }) {
-        SheetHeader(title = "How to connect", subtitle = "Two ways, both without a laptop in the loop.")
+        SheetHeader(
+            title = "How to connect",
+            subtitle = "Two ways, both without a laptop in the loop.",
+            kicker = "guide",
+        )
 
         SectionLabel("on this phone")
         Spacer(Modifier.height(6.dp))

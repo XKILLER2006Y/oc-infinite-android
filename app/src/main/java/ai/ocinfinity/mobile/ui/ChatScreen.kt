@@ -5,6 +5,11 @@ import android.content.Intent
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,6 +21,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -38,19 +44,25 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -73,6 +85,7 @@ fun ChatScreen(vm: AppViewModel) {
     val listState = rememberLazyListState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
     var input by remember { mutableStateOf("") }
     var attachments by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -81,11 +94,7 @@ fun ChatScreen(vm: AppViewModel) {
         if (uri != null) {
             scope.launch {
                 val file = withContext(Dispatchers.IO) { ImageUtil.toPromptFile(context, uri) }
-                if (file == null) {
-                    vm.toast("Could not read that image")
-                } else {
-                    attachments = attachments + file
-                }
+                if (file == null) vm.toast("Could not read that image") else attachments = attachments + file
             }
         }
     }
@@ -99,8 +108,10 @@ fun ChatScreen(vm: AppViewModel) {
         }
     }
 
-    LaunchedEffect(ui.messages.size, ui.messages.lastOrNull()?.parts?.size) {
-        if (ui.messages.isNotEmpty()) {
+    val followTail by remember { derivedStateOf { !listState.canScrollForward } }
+
+    LaunchedEffect(ui.messages.size, ui.messages.lastOrNull()?.parts?.size, ui.busy) {
+        if (ui.messages.isNotEmpty() && followTail) {
             listState.animateScrollToItem(ui.messages.lastIndex)
         }
     }
@@ -122,18 +133,18 @@ fun ChatScreen(vm: AppViewModel) {
         )
 
         ui.chatError?.let { error ->
-            Surface(
-                color = MaterialTheme.colorScheme.errorContainer,
-                shape = RoundedCornerShape(12.dp),
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 4.dp),
+                    .padding(horizontal = 14.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.errorContainer)
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
             ) {
                 Text(
                     text = error,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.padding(10.dp),
                 )
             }
         }
@@ -142,38 +153,62 @@ fun ChatScreen(vm: AppViewModel) {
             if (ui.messages.isEmpty() && !ui.chatLoading) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     EmptyState(
+                        glyph = ">_",
                         title = "Fresh session",
-                        body = "Ask for a change, a review, or a build. The agent runs on your server, not on this phone.",
+                        body = "Ask for a change, a review, or a build. The agent runs on your device; this screen only drives it.",
                     )
                 }
             } else {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    if (ui.chatLoading) {
-                        item { LoadingRow("loading conversation") }
-                    }
+                    if (ui.chatLoading) item { LoadingRow("loading conversation") }
                     items(ui.messages, key = { it.id }) { message ->
-                        MessageItem(message)
+                        MessageItem(
+                            message = message,
+                            streaming = ui.busy,
+                        )
                     }
-                    if (ui.busy) {
-                        item { TypingRow() }
-                    }
+                    if (ui.busy) item { TypingRow() }
+                    item { Spacer(Modifier.height(2.dp)) }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = !followTail && ui.messages.isNotEmpty(),
+                enter = fadeIn() + scaleIn(initialScale = 0.9f),
+                exit = fadeOut() + scaleOut(targetScale = 0.9f),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 16.dp, bottom = 12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                        .clickable {
+                            scope.launch { listState.animateScrollToItem(ui.messages.lastIndex) }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("↓", color = MaterialTheme.colorScheme.primary, fontSize = 15.sp)
                 }
             }
         }
 
         ui.permissions.firstOrNull()?.let { permission ->
-            PermissionBanner(
-                action = permission.action,
-                resources = permission.resources,
-                message = permission.message,
-                onAllowOnce = { vm.replyPermission(permission, "once") },
-                onAllowAlways = { vm.replyPermission(permission, "always") },
-                onReject = { vm.replyPermission(permission, "reject") },
+            PermissionCard(
+                permission = permission,
+                onReply = { decision ->
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    vm.replyPermission(permission, decision)
+                },
+                modifier = Modifier.padding(bottom = 6.dp),
             )
         }
 
@@ -193,11 +228,15 @@ fun ChatScreen(vm: AppViewModel) {
                     .onFailure { vm.toast("No voice input available on this device") }
             },
             onSend = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 vm.send(input.trim(), attachments)
                 input = ""
                 attachments = emptyList()
             },
-            onStop = { vm.stop() },
+            onStop = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                vm.stop()
+            },
             onModel = { vm.openModelSheet() },
             onAgent = { vm.openAgentSheet() },
         )
@@ -253,11 +292,8 @@ private fun ChatTopBar(
                 overflow = TextOverflow.Ellipsis,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                StatusDot(
-                    active = ui.busy,
-                    color = if (ui.busy) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                )
-                Spacer(Modifier.width(6.dp))
+                StatusDot(active = ui.busy, pulsing = ui.busy)
+                Spacer(Modifier.width(7.dp))
                 Text(
                     text = when {
                         ui.busy -> "working"
@@ -266,12 +302,13 @@ private fun ChatTopBar(
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
-        Pill(
-            text = (ui.session?.modelID ?: "model").substringAfter('/').take(18),
+        Chip(
+            label = (ui.session?.modelID ?: "model").substringAfter('/').take(16),
             onClick = onModel,
         )
         IconButton(onClick = onInfinite) {
@@ -279,7 +316,7 @@ private fun ChatTopBar(
                 text = "∞",
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Bold,
-                fontSize = 19.sp,
+                fontSize = 18.sp,
                 color = MaterialTheme.colorScheme.primary,
             )
         }
@@ -300,10 +337,13 @@ private fun ChatTopBar(
                     menu = false
                     onRefresh()
                 })
-                DropdownMenuItem(text = { Text("Delete session", color = MaterialTheme.colorScheme.error) }, onClick = {
-                    menu = false
-                    onDelete()
-                })
+                DropdownMenuItem(
+                    text = { Text("Delete session", color = MaterialTheme.colorScheme.error) },
+                    onClick = {
+                        menu = false
+                        onDelete()
+                    },
+                )
             }
         }
     }
@@ -317,12 +357,8 @@ private fun TypingRow() {
             .padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(6.dp)
-                .background(MaterialTheme.colorScheme.primary, CircleShape),
-        )
-        Spacer(Modifier.width(8.dp))
+        StatusDot(active = true, pulsing = true)
+        Spacer(Modifier.width(9.dp))
         Text(
             text = "agent is working",
             style = MaterialTheme.typography.labelSmall,
@@ -345,135 +381,153 @@ private fun Composer(
     onModel: () -> Unit,
     onAgent: () -> Unit,
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.background,
-        modifier = Modifier.fillMaxWidth(),
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .navigationBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-        ) {
-            if (attachments.isNotEmpty()) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(bottom = 6.dp),
-                ) {
-                    attachments.forEachIndexed { index, file ->
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.clickable { onRemoveAttachment(index) },
-                        ) {
-                            Text(
-                                text = "🖼 ${file.orEmpty("name").take(14)} ×",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                                fontSize = 10.sp,
-                            )
-                        }
-                    }
-                }
-            }
-
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                shape = RoundedCornerShape(24.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth(),
+        if (attachments.isNotEmpty()) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(bottom = 8.dp),
             ) {
-                Column(Modifier.padding(horizontal = 6.dp, vertical = 6.dp)) {
-                    OutlinedTextField(
-                        value = input,
-                        onValueChange = onInput,
-                        placeholder = { Text("Message the agent…", fontSize = 14.sp) },
-                        maxLines = 6,
-                        minLines = 1,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp),
-                    )
+                attachments.forEachIndexed { index, file ->
                     Row(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp),
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(9.dp))
+                            .clickable { onRemoveAttachment(index) }
+                            .padding(horizontal = 9.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        IconButton(onClick = onAttach) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_attach),
-                                contentDescription = "Attach image",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(19.dp),
-                            )
-                        }
-                        IconButton(onClick = onMic) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_mic),
-                                contentDescription = "Voice input",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(19.dp),
-                            )
-                        }
-                        Pill(
-                            text = (ui.session?.agentID ?: "agent").take(14),
-                            tone = MaterialTheme.colorScheme.secondary,
-                            onClick = onAgent,
+                        Text(
+                            text = file.orEmpty("name").take(16),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 10.sp,
                         )
                         Spacer(Modifier.width(6.dp))
-                        Pill(
-                            text = (ui.session?.modelID ?: "model").substringAfter('/').take(16),
-                            onClick = onModel,
-                        )
-                        Spacer(Modifier.weight(1f))
-                        if (ui.busy || ui.sending) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.error.copy(alpha = 0.16f),
-                                shape = CircleShape,
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clickable { onStop() },
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.ic_stop),
-                                        contentDescription = "Stop",
-                                        tint = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                }
-                            }
-                        } else {
-                            Surface(
-                                color = if (input.isBlank() && attachments.isEmpty()) {
-                                    MaterialTheme.colorScheme.surfaceVariant
-                                } else {
-                                    MaterialTheme.colorScheme.primary
-                                },
-                                shape = CircleShape,
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clickable(enabled = input.isNotBlank() || attachments.isNotEmpty()) { onSend() },
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.ic_send),
-                                        contentDescription = "Send",
-                                        tint = if (input.isBlank() && attachments.isEmpty()) {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        } else {
-                                            MaterialTheme.colorScheme.onPrimary
-                                        },
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                            }
-                        }
+                        Text("×", color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
                     }
                 }
             }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(24.dp))
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+        ) {
+            OutlinedTextField(
+                value = input,
+                onValueChange = onInput,
+                placeholder = { Text("Message the agent…", fontSize = 14.sp) },
+                maxLines = 7,
+                minLines = 1,
+                shape = RoundedCornerShape(16.dp),
+                colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Color.Transparent,
+                    unfocusedBorderColor = Color.Transparent,
+                    disabledBorderColor = Color.Transparent,
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    cursorColor = MaterialTheme.colorScheme.primary,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onAttach) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_attach),
+                        contentDescription = "Attach image",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                IconButton(onClick = onMic) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_mic),
+                        contentDescription = "Voice input",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                Chip(
+                    label = (ui.session?.agentID ?: "agent").take(12),
+                    tone = MaterialTheme.colorScheme.secondary,
+                    onClick = onAgent,
+                )
+                Spacer(Modifier.width(6.dp))
+                Chip(
+                    label = (ui.session?.modelID ?: "model").substringAfter('/').take(14),
+                    onClick = onModel,
+                )
+                Spacer(Modifier.weight(1f))
+                SendButton(
+                    busy = ui.busy || ui.sending,
+                    enabled = input.isNotBlank() || attachments.isNotEmpty(),
+                    onSend = onSend,
+                    onStop = onStop,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SendButton(busy: Boolean, enabled: Boolean, onSend: () -> Unit, onStop: () -> Unit) {
+    val active = busy || enabled
+    val fill = when {
+        busy -> Brush.horizontalGradient(
+            listOf(
+                MaterialTheme.colorScheme.error.copy(alpha = 0.2f),
+                MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
+            ),
+        )
+        enabled -> Brush.horizontalGradient(
+            listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary),
+        )
+        else -> Brush.horizontalGradient(
+            listOf(
+                MaterialTheme.colorScheme.surfaceContainerHigh,
+                MaterialTheme.colorScheme.surfaceContainerHigh,
+            ),
+        )
+    }
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(fill)
+            .clickable(enabled = active) { if (busy) onStop() else onSend() },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (busy) {
+            Icon(
+                painter = painterResource(R.drawable.ic_stop),
+                contentDescription = "Stop",
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(15.dp),
+            )
+        } else {
+            Icon(
+                painter = painterResource(R.drawable.ic_send),
+                contentDescription = "Send",
+                tint = if (enabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(17.dp),
+            )
         }
     }
 }

@@ -1,5 +1,14 @@
 package ai.ocinfinity.mobile.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,10 +24,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -27,6 +35,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -35,13 +46,18 @@ import androidx.compose.ui.unit.sp
 import ai.ocinfinity.mobile.ChatMessage
 import ai.ocinfinity.mobile.Fmt
 import ai.ocinfinity.mobile.Part
+import ai.ocinfinity.mobile.PermissionRequest
 import ai.ocinfinity.mobile.Role
 
 @Composable
-fun MessageItem(message: ChatMessage, modifier: Modifier = Modifier) {
+fun MessageItem(
+    message: ChatMessage,
+    streaming: Boolean,
+    modifier: Modifier = Modifier,
+) {
     when (message.role) {
         Role.User -> UserMessage(message, modifier)
-        Role.Assistant -> AssistantMessage(message, modifier)
+        Role.Assistant -> AssistantMessage(message, streaming, modifier)
         Role.System -> SystemMessage(message, modifier)
     }
 }
@@ -52,29 +68,48 @@ private fun UserMessage(message: ChatMessage, modifier: Modifier) {
         modifier = modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.End,
     ) {
-        Surface(
-            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-            shape = RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp),
-            modifier = Modifier.widthIn(max = 320.dp),
+        Box(
+            modifier = Modifier
+                .widthIn(max = 316.dp)
+                .clip(RoundedCornerShape(20.dp, 20.dp, 8.dp, 20.dp))
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.1f),
+                        ),
+                    ),
+                )
+                .border(
+                    1.dp,
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+                    RoundedCornerShape(20.dp, 20.dp, 8.dp, 20.dp),
+                )
+                .padding(horizontal = 15.dp, vertical = 11.dp),
         ) {
-            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Column {
                 if (message.text.isNotBlank()) {
                     Text(
                         text = message.text,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface,
+                        lineHeight = 21.sp,
                     )
                 }
                 if (message.files.isNotEmpty()) {
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(8.dp))
                     message.files.forEach { file ->
-                        Text(
-                            text = "🖼 ${file.name}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("◇", color = MaterialTheme.colorScheme.secondary, fontSize = 12.sp)
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = file.name,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
@@ -83,51 +118,57 @@ private fun UserMessage(message: ChatMessage, modifier: Modifier) {
             Text(
                 text = Fmt.clock(message.created),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 3.dp, end = 4.dp),
-                fontSize = 10.sp,
+                color = MaterialTheme.colorScheme.outline,
+                modifier = Modifier.padding(top = 4.dp, end = 3.dp),
+                fontSize = 9.sp,
             )
         }
     }
 }
 
 @Composable
-private fun AssistantMessage(message: ChatMessage, modifier: Modifier) {
+private fun AssistantMessage(message: ChatMessage, streaming: Boolean, modifier: Modifier) {
     Column(modifier = modifier.fillMaxWidth()) {
-        message.parts.forEach { part ->
+        message.parts.forEachIndexed { index, part ->
+            val lastPart = index == message.parts.lastIndex
             when (part) {
-                is Part.Text -> {
-                    Markdown(text = part.text, modifier = Modifier.padding(vertical = 2.dp))
-                    Spacer(Modifier.size(4.dp))
-                }
+                is Part.Text -> Markdown(
+                    text = part.text,
+                    streaming = streaming && lastPart && message.completed.not(),
+                    modifier = Modifier.padding(vertical = 2.dp),
+                )
 
                 is Part.Reasoning -> ReasoningCard(part.text)
                 is Part.Tool -> ToolCard(part)
             }
         }
+
         message.error?.let { error ->
-            Spacer(Modifier.size(6.dp))
-            Surface(
-                color = MaterialTheme.colorScheme.errorContainer,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth(),
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.errorContainer)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
             ) {
+                Text("!", color = MaterialTheme.colorScheme.onErrorContainer, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(8.dp))
                 Text(
                     text = error,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.padding(10.dp),
                 )
             }
         }
+
         if (!message.completed && message.parts.isEmpty()) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 8.dp)) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(13.dp),
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Spacer(Modifier.width(8.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(vertical = 8.dp),
+            ) {
+                StatusDot(active = true, pulsing = true)
+                Spacer(Modifier.width(9.dp))
                 Text(
                     text = "thinking",
                     style = MaterialTheme.typography.labelSmall,
@@ -135,13 +176,14 @@ private fun AssistantMessage(message: ChatMessage, modifier: Modifier) {
                 )
             }
         }
-        if (message.cost > 0.0) {
+
+        if (message.completed && (message.cost > 0.0)) {
+            Spacer(Modifier.height(4.dp))
             Text(
                 text = Fmt.money(message.cost),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 10.sp,
-                modifier = Modifier.padding(top = 2.dp),
+                color = MaterialTheme.colorScheme.outline,
+                fontSize = 9.sp,
             )
         }
     }
@@ -153,18 +195,20 @@ private fun SystemMessage(message: ChatMessage, modifier: Modifier) {
         modifier = modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-            shape = RoundedCornerShape(10.dp),
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .padding(horizontal = 10.dp, vertical = 7.dp),
         ) {
             Text(
                 text = message.text,
                 style = MaterialTheme.typography.bodySmall,
                 fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
+                fontSize = 10.sp,
+                lineHeight = 15.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                maxLines = 14,
+                maxLines = 12,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -174,46 +218,57 @@ private fun SystemMessage(message: ChatMessage, modifier: Modifier) {
 @Composable
 private fun ReasoningCard(text: String) {
     var expanded by remember { mutableStateOf(false) }
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(12.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
+            .padding(vertical = 4.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+            .animateContentSize(spring(stiffness = Spring.StiffnessLow)),
     ) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Row(
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = !expanded }
+                .padding(horizontal = 13.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = if (expanded) "−" else "+",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.secondary,
+                fontSize = 13.sp,
+            )
+            Spacer(Modifier.width(9.dp))
+            Text(
+                text = "thinking",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = "${text.length}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.outline,
+                fontSize = 9.sp,
+            )
+        }
+        AnimatedVisibility(
+            visible = expanded,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically(),
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.sp,
+                lineHeight = 17.sp,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { expanded = !expanded },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = if (expanded) "▾ thinking" else "▸ thinking",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = "${text.length} chars",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.outline,
-                    fontSize = 10.sp,
-                )
-            }
-            if (expanded) {
-                Spacer(Modifier.size(6.dp))
-                Text(
-                    text = text,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp,
-                    modifier = Modifier.heightIn(max = 420.dp),
-                )
-            }
+                    .heightIn(max = 420.dp)
+                    .padding(start = 13.dp, end = 13.dp, bottom = 12.dp),
+            )
         }
     }
 }
@@ -228,76 +283,67 @@ private fun ToolCard(tool: Part.Tool) {
         running -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.secondary
     }
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(14.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
+            .padding(vertical = 4.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+            .animateContentSize(spring(stiffness = Spring.StiffnessLow)),
     ) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { expanded = !expanded },
-                verticalAlignment = Alignment.CenterVertically,
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = !expanded }
+                .padding(horizontal = 13.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            StatusDot(active = running, tone = tone, pulsing = running)
+            Spacer(Modifier.width(9.dp))
+            Text(
+                text = tool.name,
+                style = MaterialTheme.typography.labelSmall,
+                color = tone,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = if (expanded) "HIDE" else "DETAIL",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.outline,
+                fontSize = 9.sp,
+            )
+        }
+        tool.title?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = if (expanded) 30 else 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 13.dp, end = 13.dp, bottom = 11.dp),
+            )
+        }
+        AnimatedVisibility(
+            visible = expanded,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically(),
+        ) {
+            Column(
+                modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .background(tone, RoundedCornerShape(50)),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = tool.name,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.SemiBold,
-                    color = tone,
-                    fontSize = 11.sp,
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = if (expanded) "−" else "+",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 13.sp,
-                )
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = tool.status,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 10.sp,
-                )
-            }
-            tool.title?.let {
-                Spacer(Modifier.size(5.dp))
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = if (expanded) 30 else 2,
-                    overflow = TextOverflow.Ellipsis,
-                    fontSize = 12.sp,
-                )
-            }
-            if (expanded) {
-                tool.input.takeIf { it.isNotBlank() }?.let {
-                    Spacer(Modifier.size(8.dp))
-                    CodeBlock(code = it, lang = "input")
-                }
+                tool.input.takeIf { it.isNotBlank() }?.let { CodeBlock(code = it, lang = "input") }
                 tool.output?.takeIf { it.isNotBlank() }?.let {
-                    Spacer(Modifier.size(8.dp))
-                    CodeBlock(code = it.take(4000), lang = "output")
+                    CodeBlock(code = it.take(6000), lang = "output")
                 }
                 tool.error?.let {
-                    Spacer(Modifier.size(8.dp))
                     Text(
                         text = it,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(horizontal = 4.dp),
                     )
                 }
             }
@@ -306,101 +352,133 @@ private fun ToolCard(tool: Part.Tool) {
 }
 
 @Composable
-fun PermissionBanner(
-    action: String,
-    resources: List<String>,
-    message: String?,
-    onAllowOnce: () -> Unit,
-    onAllowAlways: () -> Unit,
-    onReject: () -> Unit,
+fun PermissionCard(
+    permission: PermissionRequest,
+    onReply: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f),
-        shape = RoundedCornerShape(18.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
-        modifier = Modifier
+    Column(
+        modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 6.dp),
+            .padding(horizontal = 14.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                        MaterialTheme.colorScheme.secondary.copy(alpha = 0.06f),
+                    ),
+                ),
+            )
+            .border(
+                1.dp,
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
+                RoundedCornerShape(20.dp),
+            )
+            .padding(16.dp),
     ) {
-        Column(Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("!", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
                 Text(
                     text = "PERMISSION",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
-                Spacer(Modifier.width(8.dp))
                 Text(
-                    text = action,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
+                    text = permission.action,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            message?.let {
+        }
+        permission.message?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp),
+                lineHeight = 18.sp,
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            permission.resources.take(3).forEach { resource ->
                 Text(
-                    text = it,
+                    text = resource,
                     style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            Spacer(Modifier.size(8.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                resources.take(4).forEach { resource ->
-                    Text(
-                        text = resource,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (resources.size > 4) {
-                    Text(
-                        text = "+${resources.size - 4} more",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.outline,
-                    )
-                }
+            if (permission.resources.size > 3) {
+                Text(
+                    text = "+${permission.resources.size - 3} more",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.outline,
+                )
             }
-            Spacer(Modifier.size(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ActionChip("Allow once", primary = true, onClick = onAllowOnce)
-                ActionChip("Always", primary = false, onClick = onAllowAlways)
-                ActionChip("Reject", primary = false, danger = true, onClick = onReject)
-            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            DecisionButton("Allow once", primary = true) { onReply("once") }
+            DecisionButton("Always") { onReply("always") }
+            Spacer(Modifier.weight(1f))
+            DecisionButton("Reject", danger = true) { onReply("reject") }
         }
     }
 }
 
 @Composable
-fun ActionChip(label: String, primary: Boolean, danger: Boolean = false, onClick: () -> Unit) {
-    val bg = when {
+private fun DecisionButton(
+    label: String,
+    primary: Boolean = false,
+    danger: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val background = when {
         primary -> MaterialTheme.colorScheme.primary
         danger -> MaterialTheme.colorScheme.error.copy(alpha = 0.14f)
-        else -> MaterialTheme.colorScheme.surfaceVariant
+        else -> Color.Transparent
     }
-    val fg = when {
+    val border = when {
+        primary -> BorderStroke(0.dp, Color.Transparent)
+        danger -> BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f))
+        else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+    }
+    val foreground = when {
         primary -> MaterialTheme.colorScheme.onPrimary
         danger -> MaterialTheme.colorScheme.error
         else -> MaterialTheme.colorScheme.onSurface
     }
-    Surface(
-        color = bg,
-        shape = RoundedCornerShape(10.dp),
-        modifier = Modifier.clickable { onClick() },
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(11.dp))
+            .background(background)
+            .border(border, RoundedCornerShape(11.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 13.dp, vertical = 9.dp),
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = fg,
+            color = foreground,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 11.sp,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            fontSize = 10.sp,
         )
     }
 }
