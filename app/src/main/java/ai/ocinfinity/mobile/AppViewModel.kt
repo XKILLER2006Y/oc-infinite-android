@@ -143,7 +143,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             attempts++
         }
         ui = ui.copy(
-            engine = ui.engine.copy(status = EngineStatus.Error, detail = "Engine did not answer on 127.0.0.1:$PORT"),
+            engine = ui.engine.copy(status = EngineStatus.Error, detail = "Engine did not answer on 127.0.0.1:${EngineManager.PORT}"),
             toast = "Engine did not start. Open Termux to read the log.",
         )
     }
