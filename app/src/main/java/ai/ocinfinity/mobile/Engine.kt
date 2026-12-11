@@ -137,9 +137,8 @@ class EngineManager(private val context: Context) {
         get() = """
             set -u
             mkdir -p "$ENGINE_DIR"
-            LOG="$ENGINE_DIR/engine.log"
-            exec >>"\$LOG" 2>&1
-            echo "=== \$(date) start ==="
+            exec >>"$ENGINE_DIR/engine.log" 2>&1
+            echo "=== $(date) start ==="
 
             if [ ! -x "$PREFIX/bin/node" ]; then
               pkg install -y nodejs-lts || { echo "node install failed"; exit 1; }
