@@ -5,7 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EngineScriptTest {
-    private val script = EngineScript.bootstrap("https://example.test/engine.tar.gz")
+    private val script = EngineScript.bootstrap("https://example.test/engine.tar.gz", "local-secret")
 
     @Test
     fun `installs node before downloading the bundle`() {
@@ -37,7 +37,14 @@ class EngineScriptTest {
 
     @Test
     fun `custom port is honoured`() {
-        val custom = EngineScript.bootstrap("https://example.test/e.tgz", port = 5000)
+        val custom = EngineScript.bootstrap("https://example.test/e.tgz", "local-secret", port = 5000)
         assertTrue(custom.contains("--port 5000"))
+    }
+
+    @Test
+    fun `engine is started with the local credential`() {
+        val export = script.indexOf("export OPENCODE_PASSWORD='local-secret'")
+        val exec = script.indexOf("exec node ")
+        assertTrue("password must be exported before node starts", export in 0 until exec)
     }
 }

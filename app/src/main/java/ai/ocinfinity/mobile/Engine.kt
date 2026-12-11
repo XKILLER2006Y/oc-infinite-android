@@ -39,6 +39,8 @@ class EngineManager(private val context: Context) {
         private const val PREFIX = "/data/data/com.termux/files/usr"
     }
 
+    private val prefs = Prefs(context)
+
     private val probeClient = OkHttpClient.Builder()
         .connectTimeout(700, TimeUnit.MILLISECONDS)
         .readTimeout(900, TimeUnit.MILLISECONDS)
@@ -52,14 +54,18 @@ class EngineManager(private val context: Context) {
         false
     }
 
-    /** Probes the loopback server. A 401 still means the engine is up. */
+    /** Probes the loopback server with the local credential so version and pid are real. */
     fun probe(): EngineState {
         val termux = hasTermux()
         return try {
-            val request = Request.Builder().url("$LOCAL_URL/api/info").get().build()
+            val request = Request.Builder()
+                .url("$LOCAL_URL/api/info")
+                .header("Authorization", okhttp3.Credentials.basic("opencode", prefs.localToken))
+                .get()
+                .build()
             probeClient.newCall(request).execute().use { response ->
                 if (response.code == 401) {
-                    EngineState(EngineStatus.Running, termux, "Engine is up, token required")
+                    EngineState(EngineStatus.Error, termux, "Engine rejected this app's credential — restart it from Engine details")
                 } else if (response.isSuccessful) {
                     val info = ServerInfo.fromJson(org.json.JSONObject(response.body?.string().orEmpty()))
                     EngineState(EngineStatus.Running, termux, null, info.pid, info.version)
@@ -81,7 +87,7 @@ class EngineManager(private val context: Context) {
             return EngineState(EngineStatus.NotInstalled, false, "Install Termux first")
         }
         return try {
-            runInTermux(EngineScript.bootstrap(BUNDLE_URL))
+            runInTermux(EngineScript.bootstrap(BUNDLE_URL, prefs.localToken))
             EngineState(EngineStatus.Starting, true, "Starting engine")
         } catch (e: SecurityException) {
             EngineState(EngineStatus.Error, true, "Allow external commands in Termux (termux.properties: allow-external-apps=true)")
@@ -117,7 +123,7 @@ class EngineManager(private val context: Context) {
         }
     }
 
-    fun bootstrapScript(): String = EngineScript.bootstrap(BUNDLE_URL)
+    fun bootstrapScript(): String = EngineScript.bootstrap(BUNDLE_URL, prefs.localToken)
 
     private fun runInTermux(script: String) {
         val intent = Intent().apply {

@@ -61,6 +61,30 @@ class Prefs(context: Context) {
             sp.edit().putInt("themeMode", value).apply()
         }
 
+    /**
+     * The password the on-device engine is started with. Generated once, kept on
+     * this phone: the app hands it to Termux through the launch script and uses
+     * it as the HTTP Basic credential, so no pairing step is needed for localhost.
+     */
+    var localToken: String
+        get() {
+            val existing = sp.getString("localToken", null)
+            if (!existing.isNullOrBlank()) return existing
+            val bytes = ByteArray(32)
+            java.security.SecureRandom().nextBytes(bytes)
+            val token = android.util.Base64.encodeToString(
+                bytes,
+                android.util.Base64.URL_SAFE or
+                    android.util.Base64.NO_WRAP or
+                    android.util.Base64.NO_PADDING,
+            )
+            sp.edit().putString("localToken", token).apply()
+            return token
+        }
+        set(value) {
+            sp.edit().putString("localToken", value).apply()
+        }
+
     var accent: Int
         get() = sp.getInt("accent", 0)
         set(value) {

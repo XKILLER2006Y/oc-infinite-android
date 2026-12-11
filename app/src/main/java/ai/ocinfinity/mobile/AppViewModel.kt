@@ -100,12 +100,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val state = withContext(Dispatchers.IO) { engine.probe() }
             ui = ui.copy(engine = state)
             if (state.status == EngineStatus.Running && ui.config == null) {
-                val local = ServerConfig(
-                    id = EngineManager.LOCAL_URL,
-                    label = "On this phone",
-                    baseUrl = EngineManager.LOCAL_URL,
-                    token = "",
-                )
+                val local = localConfig()
                 connect(local)
             }
         }
@@ -143,12 +138,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 },
             )
             if (state.status == EngineStatus.Running) {
-                val local = ServerConfig(
-                    id = EngineManager.LOCAL_URL,
-                    label = "On this phone",
-                    baseUrl = EngineManager.LOCAL_URL,
-                    token = "",
-                )
+                val local = localConfig()
                 connect(local)
                 return
             }
@@ -192,15 +182,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun copyEngineScript(): String = engine.bootstrapScript()
 
     fun connectLocal() {
-        connect(
-            ServerConfig(
-                id = EngineManager.LOCAL_URL,
-                label = "On this phone",
-                baseUrl = EngineManager.LOCAL_URL,
-                token = "",
-            ),
-        )
+        connect(localConfig())
     }
+
+    /** The loopback engine answers only for the credential it was started with. */
+    private fun localConfig() = ServerConfig(
+        id = EngineManager.LOCAL_URL,
+        label = "On this phone",
+        baseUrl = EngineManager.LOCAL_URL,
+        token = prefs.localToken,
+    )
 
     private fun boot() {
         viewModelScope.launch {

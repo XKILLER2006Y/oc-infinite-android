@@ -12,6 +12,7 @@ object EngineScript {
 
     fun bootstrap(
         bundleUrl: String,
+        password: String,
         home: String = HOME,
         prefix: String = PREFIX,
         port: Int = PORT,
@@ -49,6 +50,7 @@ object EngineScript {
               exit 0
             fi
             echo "starting engine on 127.0.0.1:$port"
+            export OPENCODE_PASSWORD='$password'
             exec node "./$ENTRY" serve --hostname 127.0.0.1 --port $port
         """.trimIndent()
     }
