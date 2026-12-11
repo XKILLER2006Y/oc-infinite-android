@@ -48,6 +48,8 @@ jobs:
             gradle :app:connectedDebugAndroidTest --no-daemon
             tests=$?
             set -e
+            # Gradle uninstalls the APKs after the connected test run.
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb shell am force-stop ai.ocinfinity.mobile
             adb shell am start -n ai.ocinfinity.mobile/.MainActivity
             sleep 12
