@@ -272,5 +272,19 @@ class Api(val config: ServerConfig) {
             if (trimmed.isEmpty()) return ""
             return if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) trimmed else "http://$trimmed"
         }
+
+        /** True for an address that can only reach this phone's own engine. */
+        fun isLoopback(url: String): Boolean {
+            val authority = url.trim()
+                .removePrefix("http://")
+                .removePrefix("https://")
+                .substringBefore('/')
+            val host = if (authority.startsWith("[")) {
+                authority.substringAfter('[').substringBefore(']')
+            } else {
+                authority.substringBefore(':')
+            }
+            return host == "127.0.0.1" || host == "localhost" || host == "::1"
+        }
     }
 }

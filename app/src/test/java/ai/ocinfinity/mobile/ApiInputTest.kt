@@ -2,6 +2,7 @@ package ai.ocinfinity.mobile
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ApiInputTest {
@@ -27,6 +28,15 @@ class ApiInputTest {
     @Test
     fun `base url gets a scheme when missing`() {
         assertEquals("http://192.168.1.9:4096", Api.normalizeBaseUrl("192.168.1.9:4096"))
+    }
+
+    @Test
+    fun `loopback detection covers local forms only`() {
+        assertTrue(Api.isLoopback("127.0.0.1:4096"))
+        assertTrue(Api.isLoopback("http://localhost:4096"))
+        assertTrue(Api.isLoopback("http://[::1]:4096"))
+        assertTrue(!Api.isLoopback("192.168.1.9:4096"))
+        assertTrue(!Api.isLoopback("http://127.0.0.10:4096"))
     }
 
     @Test

@@ -222,7 +222,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- connection ----
 
     fun connect(config: ServerConfig) {
-        val clean = config.copy(baseUrl = Api.normalizeBaseUrl(config.baseUrl))
+        val token = config.token.ifBlank {
+            if (Api.isLoopback(config.baseUrl)) prefs.localToken else ""
+        }
+        val clean = config.copy(baseUrl = Api.normalizeBaseUrl(config.baseUrl), token = token)
         if (clean.baseUrl.isEmpty()) {
             ui = ui.copy(connectError = "Enter the server address first")
             return
