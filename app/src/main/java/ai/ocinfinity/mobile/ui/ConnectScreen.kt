@@ -240,6 +240,14 @@ fun ConnectScreen(vm: AppViewModel) {
                         .clickable { vm.openEngineSheet() }
                         .padding(horizontal = 6.dp, vertical = 10.dp),
                 )
+                Text(
+                    text = "Appearance",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .clickable { vm.openSettings() }
+                        .padding(horizontal = 6.dp, vertical = 10.dp),
+                )
             }
 
             if (ui.servers.isNotEmpty()) {

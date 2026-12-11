@@ -23,8 +23,10 @@ Every build runs on GitHub Actions. Nothing compiles on your machine.
 Actions → android → Run workflow
 ```
 
-The job runs the unit tests, assembles the debug APK, and uploads it as the
-`oc-infinite-mobile-debug` artifact. A failed test fails the build.
+The job runs the unit tests, assembles both variants, and uploads
+`oc-infinite-mobile-debug` and `oc-infinite-mobile-release`. The release APK is
+non-debuggable and signed with the debug key so it installs without a keystore;
+use it for daily driving, keep debug for logs.
 
 ## Install
 

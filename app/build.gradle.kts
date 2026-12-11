@@ -29,6 +29,10 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            // Personal sideload builds: signed with the debug key so the artifact
+            // installs without a keystore in CI. Still non-debuggable and faster
+            // than the debug variant.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 
