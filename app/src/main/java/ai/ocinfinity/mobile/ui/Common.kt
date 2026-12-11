@@ -80,7 +80,8 @@ fun Pill(
         .background(tone.copy(alpha = 0.12f), RoundedCornerShape(50))
         .border(1.dp, tone.copy(alpha = 0.28f), RoundedCornerShape(50))
         .padding(horizontal = 10.dp, vertical = 5.dp)
-    val clickable = if (onClick != null) base.clickable { onClick() } else base
+    val handler = onClick
+    val clickable = if (handler != null) base.clickable { handler() } else base
     Text(
         text = text,
         modifier = clickable,

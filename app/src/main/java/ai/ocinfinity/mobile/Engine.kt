@@ -138,7 +138,7 @@ class EngineManager(private val context: Context) {
             set -u
             mkdir -p "$ENGINE_DIR"
             LOG="$ENGINE_DIR/engine.log"
-            exec >>"$LOG" 2>&1
+            exec >>"\$LOG" 2>&1
             echo "=== \$(date) start ==="
 
             if [ ! -x "$PREFIX/bin/node" ]; then

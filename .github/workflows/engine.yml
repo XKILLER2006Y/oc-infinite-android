@@ -1,0 +1,82 @@
+name: engine
+
+# Stage 2: build the OpenCode Infinite CLI as a Node bundle for Android.
+# Nothing here runs on the developer machine; the artifact is what the phone downloads.
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "engine-*"
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Clone upstream
+        run: git clone --depth 1 https://gitlab.com/jekooo/opencode-infinite.git src
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Versions
+        run: |
+          bun --version
+          node --version
+          cat src/opencode-app/package.json | head -20
+
+      - name: Install workspace
+        working-directory: src/opencode-app
+        run: bun install --frozen-lockfile || bun install
+
+      - name: Build web UI
+        working-directory: src/opencode-app/packages/app
+        run: bun run build
+
+      - name: Build CLI node bundle
+        working-directory: src/opencode-app/packages/cli
+        run: bun run build:node -- --bundle-only
+
+      - name: Inspect bundle
+        run: |
+          echo "--- artifacts"
+          find src/opencode-app/packages/cli/dist -maxdepth 4 -type f | head -100
+          echo "--- native modules"
+          find src/opencode-app/packages/cli/dist -name "*.node" | head -50 || true
+
+      - name: Smoke test bundle
+        run: |
+          set -euo pipefail
+          entry=$(find src/opencode-app/packages/cli/dist -maxdepth 3 -name "*.js" -size +1M | head -1 || true)
+          echo "entry=$entry"
+          if [ -n "$entry" ]; then
+            node "$entry" --version || node "$entry" --help | head -20
+          fi
+
+      - name: Package
+        run: |
+          mkdir -p out
+          if [ -d src/opencode-app/packages/cli/dist/node ]; then
+            tar -czf out/oc-engine-android-arm64.tar.gz -C src/opencode-app/packages/cli/dist/node .
+          else
+            tar -czf out/oc-engine-android-arm64.tar.gz -C src/opencode-app/packages/cli/dist .
+          fi
+          ls -lh out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oc-engine-bundle
+          path: out/*.tar.gz
+          if-no-files-found: warn
+
+      - name: Upload logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: engine-logs
+          path: |
+            src/opencode-app/*.log
+            src/opencode-app/packages/cli/*.log
+          if-no-files-found: ignore
