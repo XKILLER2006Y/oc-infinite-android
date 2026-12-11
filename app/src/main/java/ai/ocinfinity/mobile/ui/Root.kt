@@ -32,6 +32,7 @@ fun Root(vm: AppViewModel, link: String?) {
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) vm.onResume()
+        if (event == Lifecycle.Event.ON_STOP) vm.onPause()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }

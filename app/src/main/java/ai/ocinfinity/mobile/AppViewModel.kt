@@ -68,6 +68,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var chatDebounce: Job? = null
     private var sessionsDebounce: Job? = null
     private var pollJob: Job? = null
+    private var streamRetry = 0
+    private var foreground = true
 
     var ui by mutableStateOf(initialState())
         private set
@@ -597,6 +599,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         eventsCall = api.eventStream(
             onOpen = {
                 if (generation == streamGeneration) {
+                    streamRetry = 0
                     viewModelScope.launch { ui = ui.copy(streamConnected = true) }
                 }
             },
@@ -609,8 +612,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (generation == streamGeneration) {
                     viewModelScope.launch {
                         ui = ui.copy(streamConnected = false)
-                        delay(2500)
-                        if (generation == streamGeneration && ui.config != null) startStream()
+                        // Back off when the engine is down; a phone should not
+                        // hammer loopback twice a second while Termux restarts.
+                        val wait = (2_500L shl streamRetry.coerceAtMost(4)).coerceAtMost(30_000L)
+                        streamRetry++
+                        delay(wait)
+                        if (generation == streamGeneration && ui.config != null && foreground) startStream()
                     }
                 }
             },
@@ -671,10 +678,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Keeps the surface honest after the app was backgrounded. */
     fun onResume() {
+        foreground = true
         probeEngine()
         if (ui.config == null) return
         if (!ui.streamConnected) startStream()
+        startPolling()
         if (ui.screen == Screen.Chat) refreshChat() else refreshSessions(showLoading = false)
+    }
+
+    /** Nothing on screen means no stream and no polling; battery is not free. */
+    fun onPause() {
+        foreground = false
+        stopStream()
+        pollJob?.cancel()
+        pollJob = null
     }
 
     fun closeInfinite() {
