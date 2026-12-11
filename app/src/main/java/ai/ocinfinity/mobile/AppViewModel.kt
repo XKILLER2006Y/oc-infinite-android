@@ -637,7 +637,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             while (isActive) {
                 delay(5000)
                 if (ui.screen == Screen.Chat && ui.busy) refreshChat()
-                if (ui.screen == Screen.Sessions) refreshSessions(showLoading = false)
+                if (ui.screen == Screen.Sessions && !ui.streamConnected) refreshSessions(showLoading = false)
             }
         }
     }
@@ -669,6 +669,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         startStream()
         measureLatency()
         refreshSessions(showLoading = false)
+    }
+
+    /** Keeps the surface honest after the app was backgrounded. */
+    fun onResume() {
+        probeEngine()
+        if (ui.config == null) return
+        if (!ui.streamConnected) startStream()
+        if (ui.screen == Screen.Chat) refreshChat() else refreshSessions(showLoading = false)
     }
 
     fun closeInfinite() {

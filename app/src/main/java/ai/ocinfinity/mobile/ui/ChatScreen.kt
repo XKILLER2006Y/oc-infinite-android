@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -307,10 +308,6 @@ private fun ChatTopBar(
                 )
             }
         }
-        Chip(
-            label = (ui.session?.modelID ?: "model").substringAfter('/').take(16),
-            onClick = onModel,
-        )
         IconButton(onClick = onInfinite) {
             Text(
                 text = "∞",
@@ -466,12 +463,14 @@ private fun Composer(
                 }
                 Chip(
                     label = (ui.session?.agentID ?: "agent").take(12),
+                    modifier = Modifier.widthIn(max = 96.dp),
                     tone = MaterialTheme.colorScheme.secondary,
                     onClick = onAgent,
                 )
                 Spacer(Modifier.width(6.dp))
                 Chip(
                     label = (ui.session?.modelID ?: "model").substringAfter('/').take(14),
+                    modifier = Modifier.widthIn(max = 116.dp),
                     onClick = onModel,
                 )
                 Spacer(Modifier.weight(1f))

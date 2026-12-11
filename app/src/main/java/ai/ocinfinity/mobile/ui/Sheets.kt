@@ -462,7 +462,7 @@ fun ModelSheet(vm: AppViewModel) {
         val grouped = filtered.groupBy { it.providerID }
         grouped.forEach { (provider, models) ->
             Spacer(Modifier.height(12.dp))
-            SectionLabel(provider)
+            SectionLabel(ui.providers.firstOrNull { it.id == provider }?.name ?: provider, trailing = "${models.size}")
             Spacer(Modifier.height(6.dp))
             models.forEach { model ->
                 ModelRow(

@@ -15,14 +15,24 @@ One Activity, Compose Material 3, no navigation library. State lives in one `App
 
 | Token | Dark | Light |
 |---|---|---|
-| background | `#0B0D0C` | `#F6FAF3` |
-| surface | `#101412` | `#FFFFFF` |
-| surfaceContainer | `#141917` | `#F0F6EC` |
-| primary (Infinite) | `#B8FF3C` | `#3F6B00` |
-| secondary | `#38E1B0` | `#38E1B0` |
-| outline | `#2C352F` | `#C9D4C6` |
+| background | `#070908` | `#F7FAF5` |
+| surface | `#0C100E` | `#FFFFFF` |
+| surfaceContainer | `#111714` | `#F1F6EE` |
+| surfaceContainerHigh | `#16201B` | `#EAF1E6` |
+| primary (Infinite) | `#C6FF4A` | `#356F00` |
+| secondary | `#4FE3B0` | `#00795F` |
+| outline | `#2A3830` | `#D3DFD3` |
+| outlineVariant | `#1C2621` | `#E6EEE3` |
 
-Accents: Infinite, Cyan, Violet, Ember. Material You is opt-in and off by default so the brand holds.
+Accents: Infinite (lime/mint), Aurora (ice/violet), Solar (amber/rose), Mono
+(paper/graphite). Material You is opt-in and off by default so the brand holds.
+
+Type: default sans with negative tracking on display/title sizes, and a
+monospace 10–11 sp uppercase label used for every metadata line. That pairing is
+the whole voice: soft text, technical labels.
+
+Surfaces: flat fills, 1 dp `outlineVariant` hairlines, 20–24 dp radii. Depth
+comes from two static radial washes in `OcBackdrop`, never from shadows.
 
 ## Interaction rules
 
