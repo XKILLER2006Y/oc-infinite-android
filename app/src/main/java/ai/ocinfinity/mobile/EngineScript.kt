@@ -10,6 +10,18 @@ object EngineScript {
     const val PREFIX = "/data/data/com.termux/files/usr"
     const val ENTRY = "opencode.mjs"
 
+    /** Stops any engine process without procps: Termux base images have no pgrep. */
+    fun stopScript(): String = """
+        for p in /proc/[0-9]*; do
+          pid=${'$'}{p#/proc/}
+          [ "$(cat "${'$'}p/comm" 2>/dev/null)" = "node" ] || continue
+          if tr '\0' ' ' < "${'$'}p/cmdline" 2>/dev/null | grep -q "opencode.mjs serve"; then
+            echo "stopping engine ${'$'}pid"
+            kill "${'$'}pid" 2>/dev/null || true
+          fi
+        done
+    """.trimIndent()
+
     fun bootstrap(
         bundleUrl: String,
         password: String,
@@ -44,16 +56,13 @@ object EngineScript {
               echo "bundle is missing $ENTRY"
               exit 1
             fi
-            if pgrep -f "$ENTRY serve" >/dev/null 2>&1; then
-              echo "engine already running"
-              exit 0
-            fi
-            sqlite_flag=""
             if ! node -e 'require("node:sqlite")' >/dev/null 2>&1; then
               if node --experimental-sqlite -e 'require("node:sqlite")' >/dev/null 2>&1; then
                 sqlite_flag="--experimental-sqlite"
               fi
             fi
+            # A previous start may still be alive with an older password.
+            ${stopScript()}
             echo "starting engine on 127.0.0.1:$port (sqlite: ${'$'}{sqlite_flag:-builtin})"
             export OPENCODE_PASSWORD='$password'
             # Run from the Termux home, not the bundle directory: the agent's

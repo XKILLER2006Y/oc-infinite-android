@@ -216,7 +216,7 @@ fun EngineSheet(vm: AppViewModel) {
 
         Spacer(Modifier.height(16.dp))
         Text(
-            text = "Termux needs `allow-external-apps=true` in ~/.termux/termux.properties for the start button to work. Run `termux-setup-storage` once as well.",
+            text = "Termux needs `allow-external-apps=true` in ~/.termux/termux.properties for the start button to work. Run `termux-setup-storage` once as well, and exclude Termux from battery optimization so Android does not kill the engine.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 11.sp,

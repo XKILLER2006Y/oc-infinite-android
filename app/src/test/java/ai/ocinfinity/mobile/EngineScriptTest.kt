@@ -34,7 +34,19 @@ class EngineScriptTest {
 
     @Test
     fun `does not double start an engine`() {
-        assertTrue(script.contains("pgrep -f \"${EngineScript.ENTRY} serve\""))
+        assertTrue(script.contains("/proc/[0-9]*"))
+        assertTrue(!script.contains("pgrep"))
+    }
+
+    @Test
+    fun `stop kills only node processes running the engine`() {
+        val stop = EngineScript.stopScript()
+        assertTrue(stop.contains("/proc/[0-9]*"))
+        assertTrue(stop.contains("comm"))
+        assertTrue(stop.contains("/cmdline"))
+        assertTrue(stop.contains("opencode.mjs serve"))
+        assertTrue(stop.contains("kill "))
+        assertTrue(!stop.contains("pgrep"))
     }
 
     @Test

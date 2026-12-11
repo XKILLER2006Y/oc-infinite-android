@@ -46,7 +46,7 @@ Taken from `packages/protocol/openapi.json` in the upstream repository.
 | usage limits | `GET /api/experimental/usage/limits` |
 | pairing | `GET /auth/connect/{code}` → `{ token }` |
 
-Auth is HTTP Basic with username `opencode` and the server password as the password, which is what the server's own auth layer expects.
+Auth is HTTP Basic with username `opencode` and the server password as the password, which is what the server's own auth layer expects. For the on-device engine the app generates a 32-byte URL-safe credential on first run, stores it in `SharedPreferences`, exports it as `OPENCODE_PASSWORD` in the Termux launch script, and uses it for HTTP and SSE. Localhost needs no pairing.
 
 ## Staged plan
 
@@ -63,8 +63,11 @@ Auth is HTTP Basic with username `opencode` and the server password as the passw
     `require` of a foreign ELF would kill the process; the bundle is smoke-tested
     after stripping (`--version`, `--help`)
   - publishes `oc-engine-android-arm64.tar.gz` as a release asset on `engine-*` tags
-- The app's bootstrap downloads that tarball into `~/.oc-infinite/app` and runs
-  `node ./opencode.mjs serve --hostname 127.0.0.1 --port 4096`.
+- The app's bootstrap downloads that tarball into `~/.oc-infinite/app`, runs
+  `node ~/.oc-infinite/app/opencode.mjs serve --hostname 127.0.0.1 --port 4096`
+  from the Termux home (so the agent's project is the user's files, not the
+  bundle), and adds `--experimental-sqlite` on Node lines that still gate
+  `node:sqlite`.
 
 **Stage 2.5 — native addons that matter**
 - `node-pty`, `@parcel/watcher`, `photon` and `ffi-rs` have no bionic builds.

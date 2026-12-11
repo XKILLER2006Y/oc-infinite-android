@@ -98,7 +98,7 @@ class EngineManager(private val context: Context) {
 
     fun stop(): EngineState {
         return try {
-            runInTermux("pkill -f 'opencode.*serve' >/dev/null 2>&1; echo stopped")
+            runInTermux(EngineScript.stopScript())
             EngineState(EngineStatus.Stopped, hasTermux(), "Stop requested")
         } catch (e: Exception) {
             EngineState(EngineStatus.Error, hasTermux(), e.message ?: "Could not stop the engine")
