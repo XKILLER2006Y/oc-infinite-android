@@ -96,6 +96,7 @@ All builds happen in GitHub Actions, on purpose. Nothing is compiled on the deve
 
 ```
 .github/workflows/android.yml    → unit tests + debug APK artifact
+.github/workflows/device.yml     → emulator: Compose UI tests + screenshot
 .github/workflows/engine.yml     → oc-engine-android-arm64.tar.gz for the phone
 ```
 
@@ -107,6 +108,7 @@ Local builds are possible with JDK 17, Android SDK 36 and Gradle 8.14.3, but the
 |---|---|---|
 | Pure logic | `EngineScriptTest`, `MarkdownParserTest`, `FmtTest`, `ApiInputTest` | `gradle :app:testDebugUnitTest` in CI |
 | Compilation | Kotlin + resource merge + DEX | `gradle :app:assembleDebug` in CI |
+| UI on a device | `ConnectScreenTest` (hero, engine card, loopback, controls) + screenshot | `device.yml` on an API 34 emulator |
 | Engine bundle | `node opencode.mjs --version` / `--help` after stripping native addons | `engine.yml` |
 | Device | sideload, start engine, send a prompt | manual |
 
