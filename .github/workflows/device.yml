@@ -42,12 +42,15 @@ jobs:
           script: |
             set -e
             gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
-            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            gradle :app:connectedDebugAndroidTest --no-daemon
+            adb shell am force-stop ai.ocinfinity.mobile
             adb shell am start -n ai.ocinfinity.mobile/.MainActivity
-            sleep 7
+            sleep 12
             mkdir -p screenshots
             adb exec-out screencap -p > screenshots/connect.png
-            gradle :app:connectedDebugAndroidTest --no-daemon
+            adb logcat -d > screenshots/logcat.txt
+            adb shell pidof ai.ocinfinity.mobile > screenshots/pid.txt
+            adb shell wm size >> screenshots/pid.txt
 
       - uses: actions/upload-artifact@v4
         if: always()

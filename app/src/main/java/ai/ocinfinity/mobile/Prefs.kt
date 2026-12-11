@@ -56,7 +56,7 @@ class Prefs(context: Context) {
         }
 
     var themeMode: Int
-        get() = sp.getInt("themeMode", 0)
+        get() = sp.getInt("themeMode", 2)
         set(value) {
             sp.edit().putInt("themeMode", value).apply()
         }

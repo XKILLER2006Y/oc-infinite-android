@@ -38,6 +38,10 @@ jobs:
         working-directory: src/opencode-app
         run: bun install --frozen-lockfile || bun install
 
+      - name: Patch lazy pty
+        working-directory: src/opencode-app
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/patch-pty.py"
+
       - name: Build web UI
         working-directory: src/opencode-app/packages/app
         run: bun run build
