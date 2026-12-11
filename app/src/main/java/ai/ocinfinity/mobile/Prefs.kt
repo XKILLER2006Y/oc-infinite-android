@@ -31,6 +31,17 @@ data class ServerConfig(
     }
 }
 
+object ProviderKeys {
+    data class Spec(val label: String, val env: String)
+
+    val ALL = listOf(
+        Spec("Anthropic key", "ANTHROPIC_API_KEY"),
+        Spec("OpenAI key", "OPENAI_API_KEY"),
+        Spec("Google key", "GOOGLE_GENERATIVE_AI_API_KEY"),
+        Spec("OpenRouter key", "OPENROUTER_API_KEY"),
+    )
+}
+
 class Prefs(context: Context) {
     private val sp: SharedPreferences = context.getSharedPreferences("oc_infinite", Context.MODE_PRIVATE)
 
@@ -63,8 +74,9 @@ class Prefs(context: Context) {
 
     /**
      * The password the on-device engine is started with. Generated once, kept on
-     * this phone: the app hands it to Termux through the launch script and uses
-     * it as the HTTP Basic credential, so no pairing step is needed for localhost.
+     * this phone: the app passes it to the embedded Node process as the
+     * OPENCODE_PASSWORD environment variable and uses it as the HTTP Basic
+     * credential, so no pairing step is needed for localhost.
      */
     var localToken: String
         get() {
@@ -103,6 +115,29 @@ class Prefs(context: Context) {
         set(value) {
             sp.edit().putString("workdir", value.trim()).apply()
         }
+
+    /**
+     * Provider API keys handed to the embedded engine as environment variables.
+     * Stored app-private; the engine reads them at start, so a restart applies.
+     */
+    val providerKeys: Map<String, String>
+        get() {
+            val raw = sp.getString("providerKeys", null) ?: return emptyMap()
+            return try {
+                val o = JSONObject(raw)
+                o.keys().asSequence().associateWith { o.optString(it) }
+            } catch (e: Exception) {
+                emptyMap()
+            }
+        }
+
+    fun setProviderKey(name: String, value: String) {
+        val next = providerKeys.toMutableMap()
+        next[name] = value.trim()
+        val o = JSONObject()
+        next.forEach { (key, secret) -> if (secret.isNotBlank()) o.put(key, secret) }
+        sp.edit().putString("providerKeys", o.toString()).apply()
+    }
 
     fun save(config: ServerConfig) {
         val all = servers.filterNot { it.id == config.id } + config

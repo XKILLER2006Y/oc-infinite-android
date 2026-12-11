@@ -11,3 +11,8 @@ build/
 *.apk
 *.aab
 kotlin-js-store/
+
+# Staged by .github/scripts/fetch-engine.sh from release assets.
+/app/src/main/assets/engine/
+/app/src/main/assets/cacert.pem
+/app/src/main/jniLibs/

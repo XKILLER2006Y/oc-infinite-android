@@ -52,12 +52,13 @@ import ai.ocinfinity.mobile.EngineManager
 import ai.ocinfinity.mobile.EngineStatus
 import ai.ocinfinity.mobile.Fmt
 import ai.ocinfinity.mobile.ModelInfo
+import ai.ocinfinity.mobile.ProviderKeys
 import ai.ocinfinity.mobile.ServerConfig
 import ai.ocinfinity.mobile.UiState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Sheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun Sheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
@@ -76,156 +77,9 @@ private fun Sheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> 
 
 // ---------------- engine ----------------
 
-@Composable
-fun EngineSheet(vm: AppViewModel) {
-    val ui = vm.ui
-    val engine = ui.engine
-    val clipboard = LocalClipboardManager.current
-    var showScript by remember { mutableStateOf(false) }
-
-    Sheet(onDismiss = { vm.closeEngineSheet() }) {
-        SheetHeader(
-            title = "Engine on this phone",
-            subtitle = "OpenCode Infinite runs here, not on a laptop.",
-            kicker = "on device",
-        )
-
-        val startEngine = engineStarter(vm)
-        EngineStatusCard(ui)
-
-        Spacer(Modifier.height(16.dp))
-
-        when (engine.status) {
-            EngineStatus.NotInstalled -> {
-                Button(
-                    onClick = { vm.installTermux() },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                ) { Text("Get Termux") }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = "Termux ships the Linux runtime the engine needs. Install it from F-Droid (the Play Store build is discontinued), then come back and press start.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            EngineStatus.Running -> {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = { vm.connectLocal() },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp),
-                    ) { Text("Use local engine") }
-                    OutlinedButton(
-                        onClick = { vm.stopEngine() },
-                        shape = RoundedCornerShape(14.dp),
-                    ) { Text("Stop") }
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = "The engine answers on 127.0.0.1:${EngineManager.PORT}. Stop it when you want to save battery; sessions stay on disk.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            EngineStatus.Starting -> {
-                LoadingRow("starting the engine")
-                Text(
-                    text = "First start installs Node in Termux and downloads the engine bundle. Give it a minute.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            else -> {
-                Button(
-                    onClick = startEngine,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    enabled = !engine.busy,
-                ) { Text(if (engine.busy) "Starting…" else "Start engine") }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { vm.openTermux() }, shape = RoundedCornerShape(14.dp)) {
-                        Text("Open Termux")
-                    }
-                    OutlinedButton(onClick = { vm.probeEngine() }, shape = RoundedCornerShape(14.dp)) {
-                        Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Check again")
-                    }
-                }
-                engine.detail?.let {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            }
-        }
-
-        Spacer(Modifier.height(20.dp))
-        SectionLabel("how it works")
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = "The app sends a background command to Termux. Termux installs Node, downloads the engine bundle once, and runs `opencode serve` on loopback. The interface you are using is a native client of that local server, so nothing leaves the phone.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            lineHeight = 18.sp,
-        )
-
-        Spacer(Modifier.height(14.dp))
-        SectionLabel("model provider")
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = "The engine needs one provider login before it can answer. Run this once in Termux after the first start:",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(8.dp))
-        OutlinedButton(
-            onClick = {
-                clipboard.setText(AnnotatedString("cd ~/.oc-infinite/app && node ./opencode.mjs auth login"))
-                vm.toast("Auth command copied — paste it in Termux")
-            },
-            shape = RoundedCornerShape(14.dp),
-        ) { Text("Copy auth command") }
-
-        Spacer(Modifier.height(14.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { showScript = !showScript }, shape = RoundedCornerShape(14.dp)) {
-                Text(if (showScript) "Hide script" else "Show script")
-            }
-            OutlinedButton(
-                onClick = {
-                    clipboard.setText(AnnotatedString(vm.copyEngineScript()))
-                    vm.toast("Bootstrap script copied")
-                },
-                shape = RoundedCornerShape(14.dp),
-            ) { Text("Copy script") }
-        }
-
-        if (showScript) {
-            Spacer(Modifier.height(10.dp))
-            CodeBlock(code = vm.copyEngineScript(), lang = "bash")
-        }
-
-        Spacer(Modifier.height(16.dp))
-        Text(
-            text = "Termux needs `allow-external-apps=true` in ~/.termux/termux.properties for the start button to work. Run `termux-setup-storage` once as well, and exclude Termux from battery optimization so Android does not kill the engine.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 11.sp,
-        )
-    }
-}
 
 @Composable
-private fun EngineStatusCard(ui: UiState) {
+internal fun EngineStatusCard(ui: UiState) {
     val engine = ui.engine
     val tone = when (engine.status) {
         EngineStatus.Running -> MaterialTheme.colorScheme.primary
@@ -253,7 +107,7 @@ private fun EngineStatusCard(ui: UiState) {
                         EngineStatus.Running -> "Running"
                         EngineStatus.Starting -> "Starting"
                         EngineStatus.Stopped -> "Stopped"
-                        EngineStatus.NotInstalled -> "Termux missing"
+                        EngineStatus.NotInstalled -> "Runtime missing"
                         EngineStatus.Error -> "Error"
                         else -> "Checking"
                     },
@@ -271,8 +125,8 @@ private fun EngineStatusCard(ui: UiState) {
             Spacer(Modifier.height(8.dp))
             InfoRow("Address", "127.0.0.1:${EngineManager.PORT}", mono = true)
             if (engine.pid != null) InfoRow("PID", engine.pid.toString(), mono = true)
-            InfoRow("Termux", if (engine.termuxInstalled) "installed" else "not installed")
-            InfoRow("Bundle", EngineManager.BUNDLE_URL.substringAfterLast('/'), mono = true)
+            InfoRow("Runtime", if (engine.runtimeInstalled) "embedded" else "missing")
+            InfoRow("Engine", "bundled with the app")
             InfoRow("App link", ui.config?.host ?: "no server selected", mono = true)
         }
     }
@@ -413,18 +267,40 @@ fun SettingsSheet(vm: AppViewModel) {
         OutlinedTextField(
             value = ui.workdir,
             onValueChange = { vm.setWorkdir(it) },
-            placeholder = { Text("Engine default (Termux home)", fontSize = 13.sp) },
+            placeholder = { Text("App workspace (default)", fontSize = 13.sp) },
             singleLine = true,
             textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth(),
         )
         Text(
-            "Absolute path where new sessions run, for example /data/data/com.termux/files/home/projects/app. Blank keeps the engine's own directory.",
+            "Absolute path where new sessions run. Blank uses the app's private workspace. Shared storage needs the app to hold storage access.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 6.dp),
         )
+
+        Spacer(Modifier.height(18.dp))
+        SectionLabel("model providers")
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Keys are passed to the on-device engine as environment variables. Restart the engine after a change.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        ProviderKeys.ALL.forEach { spec ->
+            OutlinedTextField(
+                value = ui.providerKeys[spec.env].orEmpty(),
+                onValueChange = { vm.setProviderKey(spec.env, it) },
+                placeholder = { Text(spec.label, fontSize = 13.sp) },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+            )
+        }
 
         Spacer(Modifier.height(18.dp))
         SectionLabel("server")
@@ -698,7 +574,7 @@ fun HelpSheet(vm: AppViewModel) {
         SectionLabel("on this phone")
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "Install Termux from F-Droid, then press Engine → Start. The app installs Node, fetches the engine bundle once and runs it on 127.0.0.1:${EngineManager.PORT}. After that the phone is self-contained.",
+            text = "Press Engine → Start. Node and the engine bundle are already inside this app, so the server boots on 127.0.0.1:${EngineManager.PORT} in a few seconds with nothing to install. The first start unpacks the engine once.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             lineHeight = 18.sp,
@@ -723,7 +599,7 @@ fun HelpSheet(vm: AppViewModel) {
         SectionLabel("troubleshooting")
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "• Connection refused: the engine is not running, or it bound to 127.0.0.1 only.\n• 401: wrong password, or the server has one set.\n• Termux does nothing: add allow-external-apps=true to ~/.termux/termux.properties and restart Termux.",
+            text = "• Connection refused: the engine is not running, or it bound to 127.0.0.1 only.\n• 401: wrong password, or the server has one set.\n• Engine stops right away: open the engine sheet; the log tail says which library or flag failed.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             lineHeight = 19.sp,

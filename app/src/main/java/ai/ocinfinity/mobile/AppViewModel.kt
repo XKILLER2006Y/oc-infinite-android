@@ -42,6 +42,7 @@ data class UiState(
     val accent: Int = 0,
     val dynamic: Boolean = false,
     val workdir: String = "",
+    val providerKeys: Map<String, String> = emptyMap(),
     val streamConnected: Boolean = false,
     val latency: Long? = null,
     val usage: String? = null,
@@ -85,6 +86,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             accent = prefs.accent,
             dynamic = prefs.dynamicColor,
             workdir = prefs.workdir,
+            providerKeys = prefs.providerKeys,
         )
     }
 
@@ -137,7 +139,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     state.copy(
                         status = EngineStatus.Starting,
                         busy = true,
-                        detail = "first start installs Node in Termux — ${waited / 1000}s",
+                        detail = "unpacking the engine — ${waited / 1000}s",
                     )
                 },
             )
@@ -146,14 +148,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 connect(local)
                 return
             }
+            EngineRuntime.lastError?.let { error ->
+                ui = ui.copy(
+                    engine = ui.engine.copy(status = EngineStatus.Error, busy = false, detail = error),
+                    toast = error,
+                )
+                return
+            }
         }
         ui = ui.copy(
             engine = ui.engine.copy(
                 status = EngineStatus.Error,
                 busy = false,
-                detail = "Engine did not answer on 127.0.0.1:${EngineManager.PORT}. Open Termux and read ~/.oc-infinite/engine.log.",
+                detail = "Engine did not answer on 127.0.0.1:${EngineManager.PORT}. Open the engine sheet for its log.",
             ),
-            toast = "Engine did not start. Open Termux to read the log.",
+            toast = "Engine did not start. The engine sheet shows its log.",
         )
     }
 
@@ -175,19 +184,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         ui = ui.copy(engineSheet = false)
     }
 
-    fun openTermux() {
-        if (!engine.openTermux()) ui = ui.copy(toast = "Termux is not installed")
-    }
-
-    fun installTermux() {
-        if (!engine.installTermux()) ui = ui.copy(toast = "Could not open the Termux download page")
-    }
-
-    fun copyEngineScript(): String = engine.bootstrapScript()
-
     fun connectLocal() {
         connect(localConfig())
     }
+
+    /** Keys are read by the engine at start; a restart applies a change. */
+    fun setProviderKey(name: String, value: String) {
+        prefs.setProviderKey(name, value)
+        ui = ui.copy(providerKeys = prefs.providerKeys)
+    }
+
+    fun engineLogTail(): String = engine.logTail()
 
     /** The loopback engine answers only for the credential it was started with. */
     private fun localConfig() = ServerConfig(
@@ -616,7 +623,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     viewModelScope.launch {
                         ui = ui.copy(streamConnected = false)
                         // Back off when the engine is down; a phone should not
-                        // hammer loopback twice a second while Termux restarts.
+                        // hammer loopback twice a second while it restarts.
                         val wait = (2_500L shl streamRetry.coerceAtMost(4)).coerceAtMost(30_000L)
                         streamRetry++
                         delay(wait)

@@ -1,7 +1,7 @@
 package ai.ocinfinity.mobile
 
 import android.content.Context
-import android.content.Intent
+import okhttp3.Credentials
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
@@ -10,7 +10,7 @@ enum class EngineStatus { Unknown, NotInstalled, Stopped, Starting, Running, Err
 
 data class EngineState(
     val status: EngineStatus = EngineStatus.Unknown,
-    val termuxInstalled: Boolean = false,
+    val runtimeInstalled: Boolean = false,
     val detail: String? = null,
     val pid: Long? = null,
     val version: String? = null,
@@ -20,27 +20,14 @@ data class EngineState(
 /**
  * The engine is the real OpenCode Infinite CLI, running on this phone.
  *
- * Android cannot execute a glibc build, so the engine runs under Termux' Node
- * runtime. This class installs, starts, stops and probes that process. The app
- * itself never needs a PC: the default server is 127.0.0.1.
+ * Node ships inside the APK as a native library, so the engine runs under the
+ * app's own uid with no Termux and no PC. This class starts, stops and probes
+ * that process and exposes its state to the UI.
  */
 class EngineManager(private val context: Context) {
     companion object {
-        const val TERMUX_PACKAGE = "com.termux"
-        const val TERMUX_RUN_COMMAND = "com.termux.RUN_COMMAND"
-        const val LOCAL_URL = "http://127.0.0.1:4096"
-        const val PORT = 4096
-
-        /**
-         * Release asset produced by the `engine` CI workflow. Pinned to a tag on
-         * purpose: `/releases/latest` resolves to whichever release is newest,
-         * which may be an app release that does not carry this asset.
-         */
-        const val BUNDLE_URL =
-            "https://github.com/XKILLER2006Y/oc-infinite-android/releases/download/engine-v0.1.0/oc-engine-android-arm64.tar.gz"
-
-        private const val HOME = "/data/data/com.termux/files/home"
-        private const val PREFIX = "/data/data/com.termux/files/usr"
+        const val LOCAL_URL = EngineRuntime.LOCAL_URL
+        const val PORT = EngineRuntime.PORT
     }
 
     private val prefs = Prefs(context)
@@ -51,35 +38,28 @@ class EngineManager(private val context: Context) {
         .callTimeout(1400, TimeUnit.MILLISECONDS)
         .build()
 
-    fun hasTermux(): Boolean = try {
-        context.packageManager.getPackageInfo(TERMUX_PACKAGE, 0)
-        true
-    } catch (e: Exception) {
-        false
-    }
-
     /** Probes the loopback server with the local credential so version and pid are real. */
     fun probe(): EngineState {
-        val termux = hasTermux()
+        val runtime = EngineRuntime.available(context)
         return try {
             val request = Request.Builder()
                 .url("$LOCAL_URL/api/info")
-                .header("Authorization", okhttp3.Credentials.basic("opencode", prefs.localToken))
+                .header("Authorization", Credentials.basic("opencode", prefs.localToken))
                 .get()
                 .build()
             probeClient.newCall(request).execute().use { response ->
                 if (response.code == 401) {
-                    EngineState(EngineStatus.Error, termux, "Engine rejected this app's credential — restart it from Engine details")
+                    EngineState(EngineStatus.Error, runtime, "Engine rejected this app's credential — stop and start it again")
                 } else if (response.isSuccessful) {
                     val info = ServerInfo.fromJson(org.json.JSONObject(response.body?.string().orEmpty()))
-                    EngineState(EngineStatus.Running, termux, null, info.pid, info.version)
+                    EngineState(EngineStatus.Running, runtime, null, info.pid, info.version)
                 } else {
-                    EngineState(EngineStatus.Stopped, termux, "Port answered with ${response.code}")
+                    EngineState(EngineStatus.Stopped, runtime, "Port answered with ${response.code}")
                 }
             }
         } catch (e: Exception) {
-            if (!termux) {
-                EngineState(EngineStatus.NotInstalled, false, "Termux is not installed")
+            if (!runtime) {
+                EngineState(EngineStatus.NotInstalled, false, "This build has no embedded Node runtime")
             } else {
                 EngineState(EngineStatus.Stopped, true, "Engine is not running")
             }
@@ -87,58 +67,24 @@ class EngineManager(private val context: Context) {
     }
 
     fun start(): EngineState {
-        if (!hasTermux()) {
-            return EngineState(EngineStatus.NotInstalled, false, "Install Termux first")
+        val result = EngineRuntime.start(context)
+        if (result.isFailure) {
+            val detail = EngineRuntime.lastError ?: "Could not start the engine"
+            return EngineState(EngineStatus.Error, EngineRuntime.available(context), detail)
         }
-        return try {
-            runInTermux(EngineScript.bootstrap(BUNDLE_URL, prefs.localToken))
-            EngineState(EngineStatus.Starting, true, "Starting engine")
-        } catch (e: SecurityException) {
-            EngineState(EngineStatus.Error, true, "Allow external commands in Termux (termux.properties: allow-external-apps=true)")
-        } catch (e: Exception) {
-            EngineState(EngineStatus.Error, true, e.message ?: "Could not start Termux")
-        }
+        // Background start restriction: the process is already running, so a
+        // rejected notification must not turn a working engine into an error.
+        runCatching { EngineService.start(context) }
+        return EngineState(EngineStatus.Starting, true, "Starting engine")
     }
 
     fun stop(): EngineState {
-        return try {
-            runInTermux(EngineScript.stopScript())
-            EngineState(EngineStatus.Stopped, hasTermux(), "Stop requested")
-        } catch (e: Exception) {
-            EngineState(EngineStatus.Error, hasTermux(), e.message ?: "Could not stop the engine")
-        }
+        EngineService.stop(context)
+        EngineRuntime.stop()
+        return EngineState(EngineStatus.Stopped, true, "Stop requested")
     }
 
-    fun openTermux(): Boolean {
-        val intent = context.packageManager.getLaunchIntentForPackage(TERMUX_PACKAGE) ?: return false
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(intent)
-        return true
-    }
+    fun logTail(lines: Int = 40): String = EngineRuntime.tail(context, lines)
 
-    fun installTermux(): Boolean {
-        return try {
-            val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://f-droid.org/packages/com.termux/"))
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(intent)
-            true
-        } catch (e: Exception) {
-            false
-        }
-    }
-
-    fun bootstrapScript(): String = EngineScript.bootstrap(BUNDLE_URL, prefs.localToken)
-
-    private fun runInTermux(script: String) {
-        val intent = Intent().apply {
-            setClassName(TERMUX_PACKAGE, "com.termux.app.RunCommandService")
-            action = TERMUX_RUN_COMMAND
-            putExtra("com.termux.RUN_COMMAND_PATH", "$PREFIX/bin/bash")
-            putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayOf("-lc", script))
-            putExtra("com.termux.RUN_COMMAND_WORKDIR", HOME)
-            putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
-            putExtra("com.termux.RUN_COMMAND_SESSION_NAME", "oc-infinite")
-        }
-        context.startService(intent)
-    }
+    fun bundleInstalled(): Boolean = EngineRuntime.installed(context)
 }

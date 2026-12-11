@@ -299,7 +299,7 @@ private fun EngineCard(vm: AppViewModel, ui: UiState, onStart: () -> Unit) {
     val state = when (engine.status) {
         EngineStatus.Running -> "Running"
         EngineStatus.Starting -> "Starting"
-        EngineStatus.NotInstalled -> "Termux missing"
+        EngineStatus.NotInstalled -> "Engine missing"
         EngineStatus.Error -> "Error"
         EngineStatus.Stopped -> "Stopped"
         EngineStatus.Unknown -> "Checking"
@@ -362,13 +362,13 @@ private fun EngineCard(vm: AppViewModel, ui: UiState, onStart: () -> Unit) {
                 EngineStatus.Starting -> LoadingRow("warming up the runtime")
 
                 EngineStatus.NotInstalled -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PrimaryAction(
-                        text = "Get Termux",
+                    Text(
+                        text = "Embedded runtime missing — install the release build.",
                         modifier = Modifier.weight(1f),
-                        minHeight = 50,
-                        onClick = { vm.installTermux() },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
                     )
-                    GhostAction(text = "Why", minHeight = 50, onClick = { vm.openEngineSheet() })
+                    GhostAction(text = "Details", minHeight = 50, onClick = { vm.openEngineSheet() })
                 }
 
                 else -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

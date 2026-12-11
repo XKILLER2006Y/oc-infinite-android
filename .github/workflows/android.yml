@@ -18,11 +18,13 @@ permissions:
 env:
   ANDROID_HOME: /usr/local/lib/android/sdk
   ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+  ENGINE_TAG: engine-v0.1.0
+  RUNTIME_TAG: runtime-v0.1.0
 
 jobs:
   apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -44,17 +46,42 @@ jobs:
       - name: Unit tests
         run: gradle :app:testDebugUnitTest --stacktrace --no-daemon
 
+      # The APK carries its own Node runtime and engine bundle, both fetched
+      # from release assets so they never sit in git history.
+      - name: Stage engine + runtime
+        run: bash .github/scripts/fetch-engine.sh "$ENGINE_TAG" "$RUNTIME_TAG"
+
       - name: Assemble debug
         run: gradle :app:assembleDebug --stacktrace --no-daemon
 
       - name: Assemble release
         run: gradle :app:assembleRelease --stacktrace --no-daemon
 
+      - name: Verify the APK actually carries the engine
+        run: |
+          set -euo pipefail
+          apk=$(ls app/build/outputs/apk/release/app-arm64-v8a-release.apk)
+          unzip -l "$apk" > apk-contents.txt
+          for entry in lib/arm64-v8a/libnode_exec.so assets/engine/opencode.mjs assets/cacert.pem; do
+            grep -q " $entry" apk-contents.txt || { echo "MISSING $entry"; exit 1; }
+            echo "ok $entry"
+          done
+          size=$(stat -c%s "$apk")
+          echo "release apk: $size bytes"
+          test "$size" -gt 50000000 || { echo "APK looks too small to contain the runtime"; exit 1; }
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: test-reports
           path: app/build/reports/tests/**
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: apk-contents
+          path: apk-contents.txt
           if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
@@ -71,8 +98,8 @@ jobs:
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: warn
 
-      # Tag app-* to publish the installable APK as a release asset, so the
-      # phone can download it directly instead of unzipping an Actions artifact.
+      # Tag app-* to publish both splits. `app-release.apk` is the phone build;
+      # the x86_64 one exists so the emulator job installs exactly what ships.
       - name: Publish app release
         if: startsWith(github.ref, 'refs/tags/app-')
         env:
@@ -80,13 +107,14 @@ jobs:
         run: |
           set -euo pipefail
           tag="${GITHUB_REF_NAME}"
-          apk=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk app-release.apk
+          cp app/build/outputs/apk/release/app-x86_64-release.apk app-release-x86_64.apk
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "$apk" --clobber
+            gh release upload "$tag" app-release.apk app-release-x86_64.apk --clobber
           else
-            gh release create "$tag" "$apk" \
+            gh release create "$tag" app-release.apk app-release-x86_64.apk \
               --title "OC Infinite $tag" \
-              --notes "Native Android client with the engine running on the phone. Install the APK, then follow the README engine steps."
+              --notes "Native Android client with Node and the OpenCode engine embedded. Install the APK, tap Start engine, done — no Termux, no PC."
           fi
 
       - name: Upload build reports

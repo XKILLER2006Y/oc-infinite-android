@@ -1,16 +1,21 @@
 name: device
 
-# Boots a real emulator, installs the app, runs the Compose UI tests and keeps a
-# screenshot of the connect screen. This is the pixel-level check: the fast
-# workflow proves it compiles, this one proves it renders.
+# Boots a real emulator, installs the app, runs the Compose UI tests plus the
+# on-device engine boot tests, and keeps screenshots as evidence. This is the
+# pixel-and-process check: the fast workflow proves it compiles, this one proves
+# it renders and that Node really executes on Android without Termux.
 
 on:
   workflow_dispatch:
 
+env:
+  ENGINE_TAG: engine-v0.1.0
+  RUNTIME_TAG: runtime-v0.1.0
+
 jobs:
   emulator:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
@@ -29,6 +34,9 @@ jobs:
             | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+
+      - name: Stage engine + runtime
+        run: bash .github/scripts/fetch-engine.sh "$ENGINE_TAG" "$RUNTIME_TAG"
 
       - name: Emulator, tests, screenshot
         uses: reactivecircus/android-emulator-runner@v2
@@ -49,7 +57,7 @@ jobs:
             tests=$?
             set -e
             # Gradle uninstalls the APKs after the connected test run.
-            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb install -r app/build/outputs/apk/debug/app-x86_64-debug.apk
             adb shell settings put global hide_error_dialogs 1
             adb shell am force-stop ai.ocinfinity.mobile
             adb shell am start -n ai.ocinfinity.mobile/.MainActivity
@@ -61,6 +69,8 @@ jobs:
             adb logcat -d > screenshots/logcat.txt
             adb shell pidof ai.ocinfinity.mobile > screenshots/pid.txt || true
             adb shell wm size >> screenshots/pid.txt
+            # The engine boot test logs the real /api/info payload here.
+            grep -E "EngineBootTest|opencode" screenshots/logcat.txt > screenshots/engine-boot.txt || true
             exit $tests
 
       - uses: actions/upload-artifact@v4
