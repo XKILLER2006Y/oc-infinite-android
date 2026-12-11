@@ -42,15 +42,21 @@ jobs:
           script: |
             set -e
             gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
+            # Tests may fail; the screenshot below is the evidence that matters
+            # most, so capture it either way and fail the job at the end.
+            set +e
             gradle :app:connectedDebugAndroidTest --no-daemon
+            tests=$?
+            set -e
             adb shell am force-stop ai.ocinfinity.mobile
             adb shell am start -n ai.ocinfinity.mobile/.MainActivity
             sleep 12
             mkdir -p screenshots
             adb exec-out screencap -p > screenshots/connect.png
             adb logcat -d > screenshots/logcat.txt
-            adb shell pidof ai.ocinfinity.mobile > screenshots/pid.txt
+            adb shell pidof ai.ocinfinity.mobile > screenshots/pid.txt || true
             adb shell wm size >> screenshots/pid.txt
+            exit $tests
 
       - uses: actions/upload-artifact@v4
         if: always()
