@@ -1,6 +1,5 @@
 package ai.ocinfinity.mobile
 
-import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -18,10 +17,10 @@ class ConnectScreenTest {
     @Test
     fun heroAndEngineCardRender() {
         rule.waitForIdle()
-        rule.onNodeWithText("OPENCODE INFINITE").assertExists()
-        rule.onNodeWithText("Your agent.").assertExists()
-        rule.onNodeWithText("On your phone.").assertExists()
-        rule.onNodeWithText("ENGINE ON DEVICE").assertExists()
+        rule.onNodeWithText("OPENCODE INFINITE").fetchSemanticsNode()
+        rule.onNodeWithText("Your agent.").fetchSemanticsNode()
+        rule.onNodeWithText("On your phone.").fetchSemanticsNode()
+        rule.onNodeWithText("ENGINE ON DEVICE").fetchSemanticsNode()
     }
 
     @Test
@@ -34,7 +33,7 @@ class ConnectScreenTest {
     @Test
     fun connectionControlsAreReachable() {
         rule.waitForIdle()
-        rule.onNodeWithText("Connect to server").assertExists()
-        rule.onNodeWithText("Pairing code").assertExists()
+        rule.onNodeWithText("Connect to server").fetchSemanticsNode()
+        rule.onNodeWithText("Pairing code").fetchSemanticsNode()
     }
 }

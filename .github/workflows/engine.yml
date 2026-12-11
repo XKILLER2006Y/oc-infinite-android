@@ -68,7 +68,7 @@ jobs:
           ls -lh "$GITHUB_WORKSPACE/out"
           tar -tzf "$GITHUB_WORKSPACE/out/oc-engine-android-arm64.tar.gz" > bundle.txt
           head -30 bundle.txt
-          grep -qx "opencode.mjs" bundle.txt
+          grep -qx "./opencode.mjs" bundle.txt
 
       - name: Smoke test without native addons
         working-directory: src/opencode-app/packages/cli
