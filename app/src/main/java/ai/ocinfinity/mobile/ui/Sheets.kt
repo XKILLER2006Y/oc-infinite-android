@@ -179,6 +179,23 @@ fun EngineSheet(vm: AppViewModel) {
         )
 
         Spacer(Modifier.height(14.dp))
+        SectionLabel("model provider")
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "The engine needs one provider login before it can answer. Run this once in Termux after the first start:",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(
+            onClick = {
+                clipboard.setText(AnnotatedString("cd ~/.oc-infinite/app && node ./opencode.mjs auth login"))
+                vm.toast("Auth command copied — paste it in Termux")
+            },
+            shape = RoundedCornerShape(14.dp),
+        ) { Text("Copy auth command") }
+
+        Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { showScript = !showScript }, shape = RoundedCornerShape(14.dp)) {
                 Text(if (showScript) "Hide script" else "Show script")
