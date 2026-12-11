@@ -173,7 +173,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openEngineSheet() {
-        ui = ui.copy(engineSheet = true)
+        ui = ui.sheet("engine")
         probeEngine()
     }
 
@@ -660,7 +660,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openInfinite() {
-        ui = ui.copy(infiniteOpen = true, streamConnected = ui.streamConnected)
+        ui = ui.sheet("infinite")
         measureLatency()
         loadUsage()
     }
@@ -684,7 +684,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openSettings() {
-        ui = ui.copy(settingsOpen = true)
+        ui = ui.sheet("settings")
     }
 
     fun closeSettings() {
@@ -693,16 +693,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openModelSheet() {
         if (ui.models.isEmpty()) loadCatalog()
-        ui = ui.copy(modelSheet = true)
+        ui = ui.sheet("model")
     }
 
     fun openAgentSheet() {
         if (ui.agents.isEmpty()) loadCatalog()
-        ui = ui.copy(agentSheet = true)
+        ui = ui.sheet("agent")
     }
 
     fun openServersSheet() {
-        ui = ui.copy(serversSheet = true)
+        ui = ui.sheet("servers")
     }
 
     fun closeSheets() {
@@ -710,8 +710,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openHelp() {
-        ui = ui.copy(helpOpen = true)
+        ui = ui.sheet("help")
     }
+
+    /** Only one sheet at a time: stacked bottom sheets are a mess on a phone. */
+    private fun UiState.sheet(name: String): UiState = copy(
+        infiniteOpen = name == "infinite",
+        settingsOpen = name == "settings",
+        modelSheet = name == "model",
+        agentSheet = name == "agent",
+        serversSheet = name == "servers",
+        helpOpen = name == "help",
+        engineSheet = name == "engine",
+    )
 
     fun toast(message: String?) {
         ui = ui.copy(toast = message)
