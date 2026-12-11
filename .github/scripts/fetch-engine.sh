@@ -3,7 +3,7 @@
 #
 #   app/src/main/assets/engine/**        the OpenCode bundle (opencode.mjs + assets)
 #   app/src/main/assets/cacert.pem       Mozilla roots; Android has no OpenSSL store
-#   app/src/main/jniLibs/<abi>/lib*.so   Termux Node + its shared libraries
+#   app/src/main/jniLibs/<abi>/lib*.so   Termux Node, bash, ripgrep, git + libraries
 #
 # Both archives are release assets, so the app repository never stores 130 MB of
 # binaries. Called by android.yml and device.yml before Gradle runs.
@@ -13,7 +13,7 @@
 set -euo pipefail
 
 engine_tag="${1:-${ENGINE_TAG:-engine-v0.1.0}}"
-runtime_tag="${2:-${RUNTIME_TAG:-runtime-v0.1.0}}"
+runtime_tag="${2:-${RUNTIME_TAG:-runtime-v0.1.2}}"
 repo="${REPO:-XKILLER2006Y/oc-infinite-android}"
 base="https://github.com/$repo/releases/download"
 
@@ -51,4 +51,18 @@ for required in \
   [ -f "$required" ] || { echo "missing: $required"; exit 1; }
   printf '  ok %s (%s)\n' "${required#"$root"/}" "$(du -h "$required" | cut -f1)"
 done
+
+# The shell, grep/glob and git tools depend on these; a runtime release that
+# forgot one would still boot the engine, so fail the build here instead.
+for abi in arm64-v8a x86_64; do
+  for tool in libbash_exec.so librg_exec.so libgit_exec.so libgit_remote_http_exec.so \
+    libreadline.so libncursesw.so libpcre2-8.so libcurl.so libssl.so libcrypto.so; do
+    [ -f "$app/jniLibs/$abi/$tool" ] || { echo "missing: jniLibs/$abi/$tool"; exit 1; }
+  done
+  echo "  ok $abi toolchain"
+done
+
 echo "engine assets: $(find "$app/assets/engine" -type f | wc -l) files, $(du -sh "$app/assets/engine" | cut -f1)"
+echo "native libs:   $(
+  find "$app/jniLibs" -name '*.so' | wc -l
+) files, $(du -sh "$app/jniLibs" | cut -f1)"

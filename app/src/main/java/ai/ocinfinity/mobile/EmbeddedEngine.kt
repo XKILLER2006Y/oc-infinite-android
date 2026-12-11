@@ -2,6 +2,7 @@ package ai.ocinfinity.mobile
 
 import android.content.Context
 import java.io.File
+import java.nio.file.Files
 import java.util.concurrent.TimeUnit
 
 /**
@@ -10,17 +11,24 @@ import java.util.concurrent.TimeUnit
  * Node ships as `libnode_exec.so` in the APK's native library directory, which
  * is the one place Android still lets an app exec from. The engine bundle is
  * copied out of assets on first run and served from the app's private storage.
- * No Termux, no Linux userland, no PC.
+ * bash, ripgrep and git ship the same way and are linked into `$HOME/bin`, so
+ * the agent's shell, grep and git tools work on the phone. No Termux, no Linux
+ * userland, no PC.
  */
 object EngineRuntime {
     const val PORT = 4096
     const val LOCAL_URL = "http://127.0.0.1:4096"
+    private const val LOG_LIMIT = 2_000_000L
 
     @Volatile
     private var process: Process? = null
 
     @Volatile
     var lastError: String? = null
+        private set
+
+    @Volatile
+    var toolchainError: String? = null
         private set
 
     fun nativeBinary(context: Context): File =
@@ -36,10 +44,24 @@ object EngineRuntime {
 
     fun workspace(context: Context): File = File(context.filesDir, "workspace").apply { mkdirs() }
 
+    fun binDir(context: Context): File = File(context.filesDir, "bin").apply { mkdirs() }
+
     /** OpenSSL has no system trust store on Android, so the app ships its own. */
     fun certificate(context: Context): File = File(context.filesDir, "cacert.pem")
 
     fun running(): Boolean = process?.let { it.isAlive } == true
+
+    /** What the agent's tools can actually execute right now. */
+    fun toolStatus(context: Context): Map<String, Boolean> {
+        val bin = binDir(context)
+        return linkedMapOf(
+            "node" to nativeBinary(context).canExecute(),
+            "bash" to File(bin, "bash").canExecute(),
+            "rg" to File(bin, "rg").canExecute(),
+            "git" to File(bin, "git").canExecute(),
+            "git-remote-https" to File(bin, "git-remote-https").canExecute(),
+        )
+    }
 
     @Synchronized
     fun start(context: Context): Result<Unit> {
@@ -53,14 +75,20 @@ object EngineRuntime {
         }
 
         return try {
-            installAssets(context)
+            install(context)
             if (!installed(context)) {
                 lastError = "The engine bundle is missing from this build"
                 return Result.failure(IllegalStateException(lastError))
             }
-            logFile(context).delete()
+            rotateLog(context)
 
             val native = context.applicationInfo.nativeLibraryDir
+            val home = context.filesDir.absolutePath
+            val shell = if (File(binDir(context), "bash").canExecute()) {
+                "$home/bin/bash"
+            } else {
+                Toolchain.systemSh()
+            }
             val builder = ProcessBuilder(
                 nativeBinary(context).absolutePath,
                 entry(context).absolutePath,
@@ -74,22 +102,15 @@ object EngineRuntime {
                 .redirectErrorStream(true)
                 .redirectOutput(ProcessBuilder.Redirect.appendTo(logFile(context)))
 
-            val env = builder.environment()
-            env["HOME"] = context.filesDir.absolutePath
-            env["TMPDIR"] = context.cacheDir.absolutePath
-            env["XDG_CACHE_HOME"] = File(context.cacheDir, "xdg").apply { mkdirs() }.absolutePath
-            env["OPENCODE_PASSWORD"] = Prefs(context).localToken
-            env["LD_LIBRARY_PATH"] = native
-            env["PATH"] = "/system/bin:/system/xbin"
-            // The Termux Node was built with OpenSSL, whose default CA path is
-            // the Termux prefix and does not exist here. Point it at the bundle.
-            certificate(context).takeIf { it.isFile }?.let {
-                env["SSL_CERT_FILE"] = it.absolutePath
-                env["SSL_CERT_DIR"] = it.parentFile.absolutePath
-            }
-            Prefs(context).providerKeys.forEach { (name, value) ->
-                if (value.isNotBlank()) env[name] = value
-            }
+            EngineEnv.build(
+                home = home,
+                nativeDir = native,
+                cacheDir = context.cacheDir.absolutePath,
+                password = Prefs(context).localToken,
+                certificate = certificate(context).takeIf { it.isFile }?.absolutePath,
+                providerKeys = Prefs(context).providerKeys,
+                shell = shell,
+            ).forEach { (name, value) -> builder.environment()[name] = value }
 
             val started = builder.start()
             process = started
@@ -108,6 +129,13 @@ object EngineRuntime {
         }
     }
 
+    /** Stop, breathe, start again. Used after a provider-key change. */
+    fun restart(context: Context): Result<Unit> {
+        stop()
+        Thread.sleep(250)
+        return start(context)
+    }
+
     @Synchronized
     fun stop() {
         process?.let { running ->
@@ -124,6 +152,49 @@ object EngineRuntime {
             log.readLines().takeLast(lines).joinToString("\n").takeLast(4000)
         } catch (e: Exception) {
             ""
+        }
+    }
+
+    /** Engine bundle, CA store, and the exec links the shell tool needs. */
+    fun install(context: Context) {
+        installAssets(context)
+        prepareToolchain(context)
+    }
+
+    /**
+     * Symlinks the shipped binaries into `$HOME/bin`. A missing link is not
+     * fatal: chat still works, and the shell falls back to toybox sh. The
+     * missing names are kept in [toolchainError] so Settings can explain it.
+     */
+    private fun prepareToolchain(context: Context) {
+        val native = File(context.applicationInfo.nativeLibraryDir)
+        val bin = binDir(context)
+        File(context.filesDir, "git-templates").mkdirs()
+        val missing = mutableListOf<String>()
+        Toolchain.LINKS.forEach { (name, target) ->
+            val resolved = if (Toolchain.isSystemLink(target)) File(target) else File(native, target)
+            if (!resolved.isFile) {
+                missing += name
+                return@forEach
+            }
+            val link = File(bin, name)
+            val current = runCatching { Files.readSymbolicLink(link.toPath()).toString() }.getOrNull()
+            if (current == resolved.path && link.canExecute()) return@forEach
+            runCatching {
+                Files.deleteIfExists(link.toPath())
+                Files.createSymbolicLink(link.toPath(), resolved.toPath())
+            }.onFailure { missing += name }
+        }
+        toolchainError = missing.takeIf { it.isNotEmpty() }
+            ?.joinToString(", ", prefix = "Missing tool links: ")
+    }
+
+    private fun rotateLog(context: Context) {
+        val log = logFile(context)
+        if (log.isFile && log.length() > LOG_LIMIT) {
+            val old = File(log.parentFile, "engine.log.1")
+            old.delete()
+            log.renameTo(old)
         }
     }
 

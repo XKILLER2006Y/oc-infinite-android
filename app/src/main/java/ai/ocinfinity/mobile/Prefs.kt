@@ -44,6 +44,12 @@ object ProviderKeys {
 
 class Prefs(context: Context) {
     private val sp: SharedPreferences = context.getSharedPreferences("oc_infinite", Context.MODE_PRIVATE)
+    private val secrets: SecretStore by lazy { SecretStore(KeystoreCrypto()) }
+
+    private companion object {
+        const val PLAIN_KEYS = "providerKeys"
+        const val SEALED_KEYS = "providerKeys.v2"
+    }
 
     var servers: List<ServerConfig>
         get() {
@@ -118,25 +124,46 @@ class Prefs(context: Context) {
 
     /**
      * Provider API keys handed to the embedded engine as environment variables.
-     * Stored app-private; the engine reads them at start, so a restart applies.
+     * Sealed with an Android Keystore key, so the plain text never sits in
+     * SharedPreferences; the engine reads them at start, so a restart applies.
      */
     val providerKeys: Map<String, String>
         get() {
-            val raw = sp.getString("providerKeys", null) ?: return emptyMap()
-            return try {
-                val o = JSONObject(raw)
-                o.keys().asSequence().associateWith { o.optString(it) }
-            } catch (e: Exception) {
-                emptyMap()
+            sp.getString(SEALED_KEYS, null)?.let { sealed ->
+                return parseKeys(secrets.open(sealed) ?: return emptyMap())
             }
+            // Migrate the pre-1.3 plain-text JSON once, then delete it.
+            val legacy = sp.getString(PLAIN_KEYS, null) ?: return emptyMap()
+            val keys = parseKeys(legacy)
+            if (keys.isEmpty() || writeKeys(keys)) {
+                sp.edit().remove(PLAIN_KEYS).apply()
+            }
+            return keys
         }
 
     fun setProviderKey(name: String, value: String) {
         val next = providerKeys.toMutableMap()
-        next[name] = value.trim()
+        if (value.isBlank()) next.remove(name) else next[name] = value.trim()
+        writeKeys(next)
+    }
+
+    private fun parseKeys(raw: String): Map<String, String> = try {
+        val o = JSONObject(raw)
+        o.keys().asSequence().mapNotNull { key ->
+            o.optString(key).takeIf { it.isNotBlank() }?.let { key to it }
+        }.toMap()
+    } catch (e: Exception) {
+        emptyMap()
+    }
+
+    private fun writeKeys(keys: Map<String, String>): Boolean {
         val o = JSONObject()
-        next.forEach { (key, secret) -> if (secret.isNotBlank()) o.put(key, secret) }
-        sp.edit().putString("providerKeys", o.toString()).apply()
+        keys.forEach { (key, secret) -> if (secret.isNotBlank()) o.put(key, secret) }
+        // If the Keystore cannot seal, keep the previous value: never fall back
+        // to writing a provider key in the clear.
+        return runCatching { secrets.seal(o.toString()) }.onSuccess { sealed ->
+            sp.edit().putString(SEALED_KEYS, sealed).remove(PLAIN_KEYS).apply()
+        }.isSuccess
     }
 
     fun save(config: ServerConfig) {

@@ -36,9 +36,10 @@ Android forbids executing files from writable app storage, but still allows
 executing the app's own native libraries, and the app's linker namespace already
 searches `nativeLibraryDir` for dependencies. That is the whole trick:
 
-1. `runtime` workflow fetches Termux's `nodejs-lts` package and its shared
-   libraries (`openssl`, `c-ares`, `libicu`, `libsqlite`, `zlib`, `libc++`).
-   Termux builds against bionic with the NDK, which is exactly Android's libc.
+1. `runtime` workflow fetches Termux's `nodejs-lts`, `bash`, `ripgrep`, `git`
+   and their shared libraries (`openssl`, `c-ares`, `libicu`, `libsqlite`,
+   `zlib`, `libc++`, `readline`, `ncurses`, `pcre2`, `libcurl`). Termux builds
+   against bionic with the NDK, which is exactly Android's libc.
 2. `patchelf` renames the versioned sonames (`libssl.so.3`, `libicuuc.so.79`,
    `libz.so.1`) to plain `lib*.so` — the only names an APK can carry — rewrites
    each library's RPATH to `$ORIGIN`, and verifies the dependency closure.
@@ -49,7 +50,15 @@ searches `nativeLibraryDir` for dependencies. That is the whole trick:
    runs `libnode_exec.so opencode.mjs serve --hostname 127.0.0.1 --port 4096`
    with `HOME`, `TMPDIR`, `OPENCODE_PASSWORD` and the bundled CA store.
 6. A foreground service owns the process lifetime so Android does not reap it
-   when the app is backgrounded.
+   when the app is backgrounded. A watchdog restarts a dead engine with
+   exponential backoff (5 s to 60 s) and updates the ongoing notification.
+7. The app symlinks the shipped binaries into `filesDir/bin` and puts that
+   directory first on the engine's `PATH`. `SHELL=$HOME/bin/bash` is what
+   `packages/core/src/shell/select.ts` resolves, `rg` is what
+   `packages/core/src/ripgrep/binary.ts` finds before it would otherwise
+   download a glibc build that cannot exec on bionic, and `GIT_EXEC_PATH`
+   points at the same directory so `git-remote-https` resolves. If bash is
+   absent, the shell falls back to toybox `/system/bin/sh`.
 
 OpenSSL has no system trust store on Android, so the APK ships Mozilla's roots
 and the engine gets `SSL_CERT_FILE`. Without that, provider HTTPS fails with a
@@ -116,8 +125,15 @@ Auth is HTTP Basic with username `opencode` and the server password as the passw
 - The engine is a child of the app process. If Android kills the process, the
   foreground service restarts it; the port and sessions recover from disk.
 - Provider keys are environment variables read at engine start, so a change
-  needs a restart. Key storage is app-private `SharedPreferences`, not the
-  keystore yet.
+  needs a restart. They are sealed with an Android Keystore AES-256-GCM key;
+  only ciphertext sits in `SharedPreferences`, and the diagnostics bundle never
+  includes a key or the local credential.
+- Workspaces outside the app's private storage are not readable through raw
+  paths on Android 11+ scoped storage, so `/sdcard/...` is not a supported
+  default. The app's own workspace is.
+- On Android 13+ the foreground-service notification needs
+  `POST_NOTIFICATIONS`; the engine starts either way, but a denied permission
+  hides the ongoing notification.
 - Image attachments go as data URLs. Large photos are downscaled to 1600 px /
   JPEG 82 before upload.
 - The event stream is treated as a hint: on any relevant event the app refetches

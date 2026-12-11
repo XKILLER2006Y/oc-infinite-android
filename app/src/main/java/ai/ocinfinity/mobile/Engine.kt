@@ -60,10 +60,26 @@ class EngineManager(private val context: Context) {
         } catch (e: Exception) {
             if (!runtime) {
                 EngineState(EngineStatus.NotInstalled, false, "This build has no embedded Node runtime")
+            } else if (EngineRuntime.running()) {
+                // The process is up but the server has not answered yet.
+                EngineState(EngineStatus.Starting, true, "Starting the engine")
             } else {
                 EngineState(EngineStatus.Stopped, true, "Engine is not running")
             }
         }
+    }
+
+    fun restart(): EngineState {
+        val result = EngineRuntime.restart(context)
+        if (result.isFailure) {
+            return EngineState(
+                EngineStatus.Error,
+                EngineRuntime.available(context),
+                EngineRuntime.lastError ?: "Could not restart the engine",
+            )
+        }
+        runCatching { EngineService.start(context) }
+        return EngineState(EngineStatus.Starting, true, "Restarting engine")
     }
 
     fun start(): EngineState {
@@ -87,4 +103,6 @@ class EngineManager(private val context: Context) {
     fun logTail(lines: Int = 40): String = EngineRuntime.tail(context, lines)
 
     fun bundleInstalled(): Boolean = EngineRuntime.installed(context)
+
+    fun toolchain(): Map<String, Boolean> = EngineRuntime.toolStatus(context)
 }

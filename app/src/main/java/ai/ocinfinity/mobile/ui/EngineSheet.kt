@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,6 +18,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.ocinfinity.mobile.AppViewModel
@@ -56,6 +58,11 @@ fun EngineSheet(vm: AppViewModel) {
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(14.dp),
                     ) { Text("Use local engine") }
+                    OutlinedButton(
+                        onClick = { vm.restartEngine() },
+                        shape = RoundedCornerShape(14.dp),
+                        enabled = !engine.busy,
+                    ) { Text("Restart") }
                     OutlinedButton(
                         onClick = { vm.stopEngine() },
                         shape = RoundedCornerShape(14.dp),
@@ -113,11 +120,32 @@ fun EngineSheet(vm: AppViewModel) {
             }
         }
 
+        if (ui.tools.isNotEmpty()) {
+            Spacer(Modifier.height(18.dp))
+            SectionLabel("toolchain")
+            Spacer(Modifier.height(6.dp))
+            ui.tools.forEach { (name, ready) ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 3.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(name, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+                    Text(
+                        if (ready) "ready" else "missing",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (ready) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        }
+
         Spacer(Modifier.height(20.dp))
         SectionLabel("how it works")
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "The engine is the OpenCode Infinite CLI. Node is packaged as native libraries inside this APK, so the server starts as a child of the app and answers only on loopback. The interface you are using is a native client of that local server, so nothing leaves the phone.",
+            text = "The engine is the OpenCode Infinite CLI. Node, bash, ripgrep and git are packaged as native libraries inside this APK, so the server starts as a child of the app and answers only on loopback. The interface you are using is a native client of that local server, so nothing leaves the phone.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             lineHeight = 18.sp,

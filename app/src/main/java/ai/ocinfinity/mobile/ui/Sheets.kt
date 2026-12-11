@@ -41,9 +41,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.ocinfinity.mobile.AgentInfo
@@ -205,6 +207,13 @@ fun InfiniteSheet(vm: AppViewModel) {
 @Composable
 fun SettingsSheet(vm: AppViewModel) {
     val ui = vm.ui
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val version = remember {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull() ?: "1.3.0"
+    }
     Sheet(onDismiss = { vm.closeSettings() }) {
         SheetHeader(
             title = "Settings",
@@ -274,26 +283,38 @@ fun SettingsSheet(vm: AppViewModel) {
             modifier = Modifier.fillMaxWidth(),
         )
         Text(
-            "Absolute path where new sessions run. Blank uses the app's private workspace. Shared storage needs the app to hold storage access.",
+            "Absolute path where new sessions run. Blank uses the app's private workspace. Android 11+ scoped storage keeps shared folders out of reach unless the app holds all-files access, so the private workspace is the safe choice.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 6.dp),
         )
+        if (ui.workdir.isNotBlank()) {
+            TextButton(onClick = { vm.setWorkdir("") }) { Text("Use app workspace") }
+        }
 
         Spacer(Modifier.height(18.dp))
         SectionLabel("model providers")
         Spacer(Modifier.height(6.dp))
         Text(
-            "Keys are passed to the on-device engine as environment variables. Restart the engine after a change.",
+            "Keys are sealed with the Android Keystore and handed to the engine as environment variables when it starts. Restart the engine after a change.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         ProviderKeys.ALL.forEach { spec ->
+            val saved = ui.providerKeys[spec.env].orEmpty()
             OutlinedTextField(
-                value = ui.providerKeys[spec.env].orEmpty(),
+                value = saved,
                 onValueChange = { vm.setProviderKey(spec.env, it) },
                 placeholder = { Text(spec.label, fontSize = 13.sp) },
                 singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                trailingIcon = {
+                    if (saved.isNotBlank()) {
+                        TextButton(onClick = { vm.setProviderKey(spec.env, "") }) {
+                            Text("Clear", fontSize = 11.sp)
+                        }
+                    }
+                },
                 textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
@@ -314,6 +335,17 @@ fun SettingsSheet(vm: AppViewModel) {
             OutlinedButton(onClick = { vm.openEngineSheet() }, shape = RoundedCornerShape(14.dp)) {
                 Text("Engine")
             }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+            OutlinedButton(
+                onClick = { vm.restartEngine() },
+                shape = RoundedCornerShape(14.dp),
+                enabled = !ui.engine.busy,
+            ) {
+                Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Restart engine")
+            }
             TextButton(onClick = { vm.signOut() }) { Text("Disconnect") }
         }
 
@@ -322,17 +354,29 @@ fun SettingsSheet(vm: AppViewModel) {
         Spacer(Modifier.height(8.dp))
         InfoRow("Event stream", if (ui.streamConnected) "connected" else "offline")
         InfoRow("Latency", ui.latency?.let { Fmt.duration(it) } ?: "measure", mono = false)
-        OutlinedButton(
-            onClick = { vm.measureLatency() },
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.padding(top = 6.dp),
-        ) { Text("Measure latency") }
+        ui.tools.forEach { (name, present) ->
+            InfoRow(name, if (present) "ready" else "missing", mono = true)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+            OutlinedButton(onClick = { vm.measureLatency() }, shape = RoundedCornerShape(14.dp)) {
+                Text("Measure latency")
+            }
+            OutlinedButton(
+                onClick = {
+                    clipboard.setText(AnnotatedString(vm.diagnosticsText()))
+                    vm.toast("Diagnostics copied")
+                },
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Text("Copy diagnostics")
+            }
+        }
 
         Spacer(Modifier.height(20.dp))
         SectionLabel("about")
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "OC Infinite Mobile 1.0.0 — a native Android surface for OpenCode Infinite. Built for phones; the agent runs on your own device or your own server.",
+            text = "OC Infinite Mobile $version - a native Android surface for OpenCode Infinite. Built for phones; the agent runs on your own device or your own server.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             lineHeight = 18.sp,

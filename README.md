@@ -2,7 +2,7 @@
 
 A native Android surface for [OpenCode Infinite](https://gitlab.com/jekooo/opencode-infinite), built so the engine runs **on the phone itself** — no laptop, no cable, no Termux.
 
-The APK carries its own Node runtime (Termux's bionic build, repackaged as Android native libraries) and the OpenCode engine bundle. The app execs Node from its native library directory, the server binds `127.0.0.1:4096`, and the interface is a native Compose client of that local server. Everything — sessions, streaming, tools, permissions — stays on the device.
+The APK carries its own Node runtime (Termux's bionic build, repackaged as Android native libraries) and the OpenCode engine bundle. bash, ripgrep and git ship the same way, linked into `$HOME/bin` and put on the engine's `PATH`, so the agent's shell, grep, glob and git tools work on the phone. The app execs Node from its native library directory, the server binds `127.0.0.1:4096`, and the interface is a native Compose client of that local server. Everything - sessions, streaming, tools, permissions - stays on the device.
 
 ## What works
 
@@ -12,14 +12,16 @@ The APK carries its own Node runtime (Termux's bionic build, repackaged as Andro
 - Models and agents: browse and switch per session
 - Attachments: images downscaled and sent as data URLs (max 20 MB per the server rule)
 - Voice: system speech recognizer
-- Engine: start, stop, probe, foreground-service lifetime, in-app log tail
+- Engine: start, stop, restart, probe, foreground-service lifetime, crash watchdog with backoff, in-app log tail
+- Toolchain: bundled bash, ripgrep and git, with a status row and a one-tap diagnostics bundle in Settings
 - Connection: embedded `127.0.0.1:4096`, LAN server with token, or pairing link
 
 ## Install
 
 1. Download the arm64 APK:
    https://github.com/XKILLER2006Y/oc-infinite-android/releases/latest
-   (`app-release.apk`; `app-release-x86_64.apk` is the emulator split)2. Allow install from unknown sources.
+   (`app-release.apk`; `app-release-x86_64.apk` is the emulator split)
+2. Allow install from unknown sources.
 3. Install **OC Infinite**.
 
 ## Run the engine
@@ -29,24 +31,33 @@ The APK carries its own Node runtime (Termux's bionic build, repackaged as Andro
 2. The app connects itself to `127.0.0.1:4096` as soon as `/api/info` answers.
 3. Add a model provider key once under **Settings → Model providers**
    (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`,
-   `OPENROUTER_API_KEY`). Keys are handed to the engine as environment variables,
-   so restart the engine after changing one.
+   `OPENROUTER_API_KEY`). Keys are sealed with an Android Keystore key and handed
+   to the engine as environment variables, so use **Restart engine** after
+   changing one.
 4. **Settings → Workspace** sets the absolute directory new sessions run in; blank
    keeps the app's private workspace.
 
-The engine runs inside a foreground service, so it survives app switches. Its log
-stays in app storage and the engine sheet shows the tail when a start fails.
+The engine runs inside a foreground service, so it survives app switches, and a
+watchdog restarts it with backoff if the process dies. Its log stays in app
+storage, the engine sheet shows the tail when a start fails, and **Settings →
+Copy diagnostics** produces a support bundle with the phone, engine and toolchain
+state (never a provider key). On Android 13+ the app asks for notification
+permission when you first start the engine; denying it only hides the ongoing
+notification.
 
 ## Architecture in one paragraph
 
-`runtime` workflow downloads Termux's `nodejs-lts` plus its shared libraries,
-renames their sonames to `lib*.so` with `patchelf`, rewrites their search path to
-`$ORIGIN`, and publishes `node-runtime-{aarch64,x86_64}.tar.gz`. `fetch-engine.sh`
-stages those tarballs into `app/src/main/jniLibs/<abi>/` and the engine bundle into
-`app/src/main/assets/engine/`. At runtime the app copies the bundle out of assets,
-execs `libnode_exec.so opencode.mjs serve --hostname 127.0.0.1 --port 4096` from
-`nativeLibraryDir`, and hands it a generated `OPENCODE_PASSWORD` plus the bundled
-Mozilla CA store (`SSL_CERT_FILE`), because Android has no OpenSSL trust store.
+`runtime` workflow downloads Termux's `nodejs-lts`, `bash`, `ripgrep`, `git` and
+their shared libraries, renames their sonames to `lib*.so` with `patchelf`,
+rewrites their search path to `$ORIGIN`, and publishes
+`node-runtime-{aarch64,x86_64}.tar.gz`. `fetch-engine.sh` stages those tarballs
+into `app/src/main/jniLibs/<abi>/` and the engine bundle into
+`app/src/main/assets/engine/`. At runtime the app copies the bundle out of
+assets, links the shipped binaries into `$HOME/bin`, execs
+`libnode_exec.so opencode.mjs serve --hostname 127.0.0.1 --port 4096` from
+`nativeLibraryDir`, and hands it a generated `OPENCODE_PASSWORD`, a `PATH` that
+starts with `$HOME/bin`, `SHELL=$HOME/bin/bash`, and the bundled Mozilla CA
+store (`SSL_CERT_FILE`), because Android has no OpenSSL trust store.
 
 ## Build
 
@@ -54,9 +65,10 @@ Every build runs on GitHub Actions. Nothing compiles on your machine.
 
 - `android.yml` — unit tests, staged engine + runtime, debug and release APKs, APK
   content assertions; tag `app-*` publishes both splits.
-- `device.yml` — Pixel 6 emulator, Compose UI tests plus `EngineBootTest`, which
-  boots the real engine on the device and calls `/api/info`, `/api/session`, and
-  creates a session; screenshots and logcat kept as evidence.
+- `device.yml` - Pixel 6 emulator, Compose UI tests, `EngineBootTest` (the real
+  engine answers `/api/info`, lists sessions, creates one) and `ShippedToolsTest`
+  (bash, ripgrep and git execute on bionic); screenshots and logcat kept as
+  evidence.
 - `runtime.yml` — rebuilds the Node runtime from Termux packages; tag `runtime-*`
   publishes it.
 - `engine.yml` — builds the engine bundle from upstream, smoke-boots it, then

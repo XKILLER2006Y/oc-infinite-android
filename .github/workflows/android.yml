@@ -19,7 +19,7 @@ env:
   ANDROID_HOME: /usr/local/lib/android/sdk
   ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
   ENGINE_TAG: engine-v0.1.0
-  RUNTIME_TAG: runtime-v0.1.1
+  RUNTIME_TAG: runtime-v0.1.2
 
 jobs:
   apk:
@@ -62,13 +62,20 @@ jobs:
           set -euo pipefail
           apk=$(ls app/build/outputs/apk/release/app-arm64-v8a-release.apk)
           unzip -l "$apk" > apk-contents.txt
-          for entry in lib/arm64-v8a/libnode_exec.so assets/engine/opencode.mjs assets/cacert.pem; do
+          for entry in \
+            lib/arm64-v8a/libnode_exec.so \
+            lib/arm64-v8a/libbash_exec.so \
+            lib/arm64-v8a/librg_exec.so \
+            lib/arm64-v8a/libgit_exec.so \
+            lib/arm64-v8a/libgit_remote_http_exec.so \
+            assets/engine/opencode.mjs \
+            assets/cacert.pem; do
             grep -q " $entry" apk-contents.txt || { echo "MISSING $entry"; exit 1; }
             echo "ok $entry"
           done
           size=$(stat -c%s "$apk")
           echo "release apk: $size bytes"
-          test "$size" -gt 50000000 || { echo "APK looks too small to contain the runtime"; exit 1; }
+          test "$size" -gt 80000000 || { echo "APK looks too small to contain the runtime and toolchain"; exit 1; }
 
       - uses: actions/upload-artifact@v4
         if: always()

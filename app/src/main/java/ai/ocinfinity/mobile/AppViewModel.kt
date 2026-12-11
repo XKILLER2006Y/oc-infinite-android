@@ -56,6 +56,7 @@ data class UiState(
     val generation: Int = 0,
     val engine: EngineState = EngineState(),
     val engineSheet: Boolean = false,
+    val tools: Map<String, Boolean> = emptyMap(),
 ) {
     val connected: Boolean get() = config != null && info != null
 }
@@ -104,7 +105,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun probeEngine() {
         viewModelScope.launch {
             val state = withContext(Dispatchers.IO) { engine.probe() }
-            ui = ui.copy(engine = state)
+            val tools = withContext(Dispatchers.IO) { engine.toolchain() }
+            ui = ui.copy(engine = state, tools = tools)
             if (state.status == EngineStatus.Running && ui.config == null) {
                 val local = localConfig()
                 connect(local)
@@ -116,7 +118,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         ui = ui.copy(engine = ui.engine.copy(busy = true))
         viewModelScope.launch {
             val started = withContext(Dispatchers.IO) { engine.start() }
-            ui = ui.copy(engine = started.copy(busy = false))
+            val tools = withContext(Dispatchers.IO) { engine.toolchain() }
+            ui = ui.copy(engine = started.copy(busy = false), tools = tools)
             if (started.status == EngineStatus.Error || started.status == EngineStatus.NotInstalled) {
                 ui = ui.copy(toast = started.detail)
                 return@launch
@@ -125,33 +128,63 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Stop, then start again, so a changed provider key or workdir applies. */
+    fun restartEngine() {
+        ui = ui.copy(engine = ui.engine.copy(busy = true))
+        viewModelScope.launch {
+            val started = withContext(Dispatchers.IO) { engine.restart() }
+            val tools = withContext(Dispatchers.IO) { engine.toolchain() }
+            ui = ui.copy(engine = started.copy(busy = false), tools = tools)
+            if (started.status == EngineStatus.Error) {
+                ui = ui.copy(toast = started.detail)
+                return@launch
+            }
+            waitForEngine()
+        }
+    }
+
     private suspend fun waitForEngine() {
-        val deadline = System.currentTimeMillis() + 6 * 60_000L
+        val deadline = System.currentTimeMillis() + 3 * 60_000L
         var waited = 0L
         while (System.currentTimeMillis() < deadline) {
-            delay(2000)
-            waited += 2000
+            delay(1200)
+            waited += 1200
             val state = withContext(Dispatchers.IO) { engine.probe() }
+            val alive = EngineRuntime.running()
             ui = ui.copy(
                 engine = if (state.status == EngineStatus.Running) {
                     state
                 } else {
                     state.copy(
-                        status = EngineStatus.Starting,
+                        status = if (alive) EngineStatus.Starting else state.status,
                         busy = true,
-                        detail = "unpacking the engine — ${waited / 1000}s",
+                        detail = "unpacking the engine - ${waited / 1000}s",
                     )
                 },
             )
             if (state.status == EngineStatus.Running) {
+                ui = ui.copy(tools = withContext(Dispatchers.IO) { engine.toolchain() })
                 val local = localConfig()
                 connect(local)
                 return
             }
-            EngineRuntime.lastError?.let { error ->
+            val failure = EngineRuntime.lastError
+            if (failure != null) {
                 ui = ui.copy(
-                    engine = ui.engine.copy(status = EngineStatus.Error, busy = false, detail = error),
-                    toast = error,
+                    engine = ui.engine.copy(status = EngineStatus.Error, busy = false, detail = failure),
+                    toast = failure,
+                )
+                return
+            }
+            // A process that exited on its own will never bind the port.
+            if (!alive && waited > 3_000) {
+                val tail = engine.logTail(30)
+                val detail = tail.ifBlank {
+                    "The engine exited before it answered. Open the engine log for the reason."
+                }
+                ui = ui.copy(
+                    engine = ui.engine.copy(status = EngineStatus.Error, busy = false, detail = detail),
+                    toast = "The engine stopped. Its log has the reason.",
                 )
                 return
             }
@@ -160,7 +193,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             engine = ui.engine.copy(
                 status = EngineStatus.Error,
                 busy = false,
-                detail = "Engine did not answer on 127.0.0.1:${EngineManager.PORT}. Open the engine sheet for its log.",
+                detail = "The engine did not answer on 127.0.0.1:${EngineManager.PORT}. Open the engine sheet for its log.",
             ),
             toast = "Engine did not start. The engine sheet shows its log.",
         )
@@ -195,6 +228,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun engineLogTail(): String = engine.logTail()
+
+    /** Plain-text support bundle; no provider keys, no local credential. */
+    fun diagnosticsText(): String {
+        val app = getApplication<Application>()
+        val version = runCatching {
+            app.packageManager.getPackageInfo(app.packageName, 0).versionName
+        }.getOrNull() ?: "unknown"
+        return Diagnostics.build(
+            appVersion = version,
+            androidRelease = android.os.Build.VERSION.RELEASE,
+            androidSdk = android.os.Build.VERSION.SDK_INT,
+            device = Diagnostics.deviceLabel(),
+            engine = ui.engine,
+            tools = ui.tools,
+            bundleInstalled = engine.bundleInstalled(),
+            toolchainError = EngineRuntime.toolchainError,
+            logTail = engine.logTail(30),
+        )
+    }
 
     /** The loopback engine answers only for the credential it was started with. */
     private fun localConfig() = ServerConfig(
@@ -710,6 +762,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openSettings() {
         ui = ui.sheet("settings")
+        probeEngine()
     }
 
     fun closeSettings() {
