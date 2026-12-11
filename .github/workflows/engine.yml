@@ -90,6 +90,41 @@ jobs:
           node dist-node/opencode.mjs --help > help.txt
           head -20 help.txt
 
+      # The phone's whole flow is HTTP: start the server, authenticate with the
+      # Basic credential, list sessions. If this passes, the app's client has a
+      # real endpoint to talk to.
+      - name: Boot and answer HTTP
+        working-directory: src/opencode-app/packages/cli
+        env:
+          OPENCODE_PASSWORD: smoke-token
+        run: |
+          set -euo pipefail
+          node dist-node/opencode.mjs serve --hostname 127.0.0.1 --port 4096 > serve.log 2>&1 &
+          pid=$!
+          ok=0
+          for i in $(seq 1 90); do
+            if curl -fsS -u opencode:smoke-token http://127.0.0.1:4096/api/info > info.json 2>/dev/null; then ok=1; break; fi
+            if ! kill -0 "$pid" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          if [ "$ok" != "1" ]; then
+            echo "engine did not answer:"
+            cat serve.log
+            exit 1
+          fi
+          cat info.json
+          curl -fsS -u opencode:smoke-token "http://127.0.0.1:4096/api/session?limit=5" > sessions.json
+          head -c 300 sessions.json
+          kill "$pid" || true
+
+      - name: Upload engine logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: engine-serve-log
+          path: src/opencode-app/packages/cli/serve.log
+          if-no-files-found: ignore
+
       - uses: actions/upload-artifact@v4
         with:
           name: oc-engine-bundle
