@@ -113,6 +113,7 @@ jobs:
             gh release upload "$tag" app-release.apk app-release-x86_64.apk --clobber
           else
             gh release create "$tag" app-release.apk app-release-x86_64.apk \
+              --latest \
               --title "OC Infinite $tag" \
               --notes "Native Android client with Node and the OpenCode engine embedded. Install the APK, tap Start engine, done — no Termux, no PC."
           fi

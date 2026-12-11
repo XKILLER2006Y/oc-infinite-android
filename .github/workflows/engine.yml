@@ -142,6 +142,7 @@ jobs:
             gh release upload "$tag" out/oc-engine-android-arm64.tar.gz --clobber
           else
             gh release create "$tag" out/oc-engine-android-arm64.tar.gz \
+              --latest=false \
               --title "Engine $tag" \
               --notes "Node bundle for the on-device engine (Android arm64, Termux runtime)."
           fi

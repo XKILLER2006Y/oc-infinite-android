@@ -52,6 +52,7 @@ jobs:
             gh release upload "$tag" "$asset" --clobber
           else
             gh release create "$tag" "$asset" \
+              --latest=false \
               --title "Node runtime $tag" \
               --notes "Termux Node packaged as Android native libraries for ${{ matrix.abi }}."
           fi

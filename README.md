@@ -19,8 +19,7 @@ The APK carries its own Node runtime (Termux's bionic build, repackaged as Andro
 
 1. Download the arm64 APK:
    https://github.com/XKILLER2006Y/oc-infinite-android/releases/latest
-   (`app-release.apk`; `app-release-x86_64.apk` is the emulator split)
-2. Allow install from unknown sources.
+   (`app-release.apk`; `app-release-x86_64.apk` is the emulator split)2. Allow install from unknown sources.
 3. Install **OC Infinite**.
 
 ## Run the engine
