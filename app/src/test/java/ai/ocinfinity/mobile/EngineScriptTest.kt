@@ -21,8 +21,8 @@ class EngineScriptTest {
     }
 
     @Test
-    fun `runs the node entry on loopback`() {
-        assertTrue(script.contains("exec node "))
+    fun `runs from the termux home so projects are not the bundle`() {
+        assertTrue(script.contains("cd \"${EngineScript.HOME}\""))
         assertTrue(script.contains("serve --hostname 127.0.0.1 --port ${EngineScript.PORT}"))
     }
 

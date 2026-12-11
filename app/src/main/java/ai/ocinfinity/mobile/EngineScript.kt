@@ -40,8 +40,7 @@ object EngineScript {
               tar -xzf "$engineDir/bundle.tar.gz" -C "$engineDir/app" || { echo "bundle extract failed"; exit 1; }
             fi
 
-            cd "$engineDir/app"
-            if [ ! -f "$ENTRY" ]; then
+            if [ ! -f "$engineDir/app/$ENTRY" ]; then
               echo "bundle is missing $ENTRY"
               exit 1
             fi
@@ -57,7 +56,10 @@ object EngineScript {
             fi
             echo "starting engine on 127.0.0.1:$port (sqlite: ${'$'}{sqlite_flag:-builtin})"
             export OPENCODE_PASSWORD='$password'
-            exec node ${'$'}sqlite_flag "./$ENTRY" serve --hostname 127.0.0.1 --port $port
+            # Run from the Termux home, not the bundle directory: the agent's
+            # project defaults to the user's files, not its own install tree.
+            cd "$home"
+            exec node ${'$'}sqlite_flag "$engineDir/app/$ENTRY" serve --hostname 127.0.0.1 --port $port
         """.trimIndent()
     }
 }
