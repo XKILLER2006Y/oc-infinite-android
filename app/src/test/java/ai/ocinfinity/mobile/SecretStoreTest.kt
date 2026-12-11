@@ -8,7 +8,7 @@ private class FramedCrypto : SecretCrypto {
     override fun seal(plain: ByteArray): ByteArray = byteArrayOf(9, 9) + plain
 
     override fun open(blob: ByteArray): ByteArray {
-        require(blob.size > 2 && blob[0] == 9.toByte() && blob[1] == 9.toByte()) { "bad frame" }
+        require(blob.size >= 2 && blob[0] == 9.toByte() && blob[1] == 9.toByte()) { "bad frame" }
         return blob.copyOfRange(2, blob.size)
     }
 }
