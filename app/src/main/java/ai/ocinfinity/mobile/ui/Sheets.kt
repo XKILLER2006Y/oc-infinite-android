@@ -27,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -388,6 +389,25 @@ fun SettingsSheet(vm: AppViewModel) {
             }
             Switch(checked = ui.dynamic, onCheckedChange = { vm.setDynamic(it) })
         }
+
+        Spacer(Modifier.height(18.dp))
+        SectionLabel("workspace")
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = ui.workdir,
+            onValueChange = { vm.setWorkdir(it) },
+            placeholder = { Text("Engine default (Termux home)", fontSize = 13.sp) },
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            "Absolute path where new sessions run, for example /data/data/com.termux/files/home/projects/app. Blank keeps the engine's own directory.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 6.dp),
+        )
 
         Spacer(Modifier.height(18.dp))
         SectionLabel("server")

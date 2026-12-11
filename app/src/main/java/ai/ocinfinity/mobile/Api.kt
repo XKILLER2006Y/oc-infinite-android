@@ -52,8 +52,11 @@ class Api(val config: ServerConfig) {
         return root.arrOrNull("data")?.objects()?.map { SessionInfo.fromJson(it) } ?: emptyList()
     }
 
-    fun createSession(title: String? = null): SessionInfo {
-        val body = JSONObject().apply { if (title != null) put("title", title) }
+    fun createSession(title: String? = null, directory: String? = null): SessionInfo {
+        val body = JSONObject().apply {
+            if (title != null) put("title", title)
+            if (!directory.isNullOrBlank()) put("location", JSONObject().put("directory", directory))
+        }
         val root = JSONObject(call("/api/session", "POST", body.toString()))
         return SessionInfo.fromJson(root.getJSONObject("data"))
     }

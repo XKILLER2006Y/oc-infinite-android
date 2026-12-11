@@ -41,6 +41,7 @@ data class UiState(
     val themeMode: Int = 0,
     val accent: Int = 0,
     val dynamic: Boolean = false,
+    val workdir: String = "",
     val streamConnected: Boolean = false,
     val latency: Long? = null,
     val usage: String? = null,
@@ -81,6 +82,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             themeMode = prefs.themeMode,
             accent = prefs.accent,
             dynamic = prefs.dynamicColor,
+            workdir = prefs.workdir,
         )
     }
 
@@ -328,7 +330,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val api = api ?: return
         viewModelScope.launch {
             try {
-                val session = withContext(Dispatchers.IO) { api.createSession() }
+                val session = withContext(Dispatchers.IO) { api.createSession(directory = prefs.workdir) }
                 ui = ui.copy(sessions = listOf(session) + ui.sessions)
                 openSession(session)
             } catch (e: Exception) {
@@ -648,6 +650,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setDynamic(enabled: Boolean) {
         prefs.dynamicColor = enabled
         ui = ui.copy(dynamic = enabled)
+    }
+
+    fun setWorkdir(value: String) {
+        prefs.workdir = value
+        ui = ui.copy(workdir = prefs.workdir)
     }
 
     fun openInfinite() {

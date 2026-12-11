@@ -97,6 +97,13 @@ class Prefs(context: Context) {
             sp.edit().putBoolean("dynamicColor", value).apply()
         }
 
+    /** Absolute path the engine should run new sessions in; blank uses the engine default. */
+    var workdir: String
+        get() = sp.getString("workdir", "") ?: ""
+        set(value) {
+            sp.edit().putString("workdir", value.trim()).apply()
+        }
+
     fun save(config: ServerConfig) {
         val all = servers.filterNot { it.id == config.id } + config
         servers = all
