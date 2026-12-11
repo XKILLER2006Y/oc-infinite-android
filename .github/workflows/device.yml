@@ -50,11 +50,14 @@ jobs:
             set -e
             # Gradle uninstalls the APKs after the connected test run.
             adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb shell settings put global hide_error_dialogs 1
             adb shell am force-stop ai.ocinfinity.mobile
             adb shell am start -n ai.ocinfinity.mobile/.MainActivity
-            sleep 12
+            sleep 6
             mkdir -p screenshots
             adb exec-out screencap -p > screenshots/connect.png
+            sleep 6
+            adb exec-out screencap -p > screenshots/connect-late.png
             adb logcat -d > screenshots/logcat.txt
             adb shell pidof ai.ocinfinity.mobile > screenshots/pid.txt || true
             adb shell wm size >> screenshots/pid.txt
