@@ -49,7 +49,7 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-fn note(ev: &StatusEvent) {
+fn note(ev: StatusEvent) {
     let mut l = live().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if !ev.message.is_empty() {
         l.message = ev.message.clone();
@@ -174,6 +174,7 @@ struct Ctx {
     token: String,
     engine_port: u16,
     gate: String,
+    gate_port: u16,
     started: u64,
 }
 
@@ -210,6 +211,10 @@ fn read_body(req: &mut tiny_http::Request) -> Value {
 }
 
 fn engine_reachable(port: u16) -> bool {
+    port_open(port)
+}
+
+fn port_open(port: u16) -> bool {
     let addr = format!("127.0.0.1:{port}");
     let Ok(mut addrs) = addr.to_socket_addrs() else { return false };
     addrs.any(|a| TcpStream::connect_timeout(&a, Duration::from_millis(400)).is_ok())
@@ -270,7 +275,12 @@ fn dispatch(mut req: tiny_http::Request, ctx: &Ctx) {
         ("GET", "/health") => send(
             req,
             200,
-            json!({ "ok": true, "version": env!("CARGO_PKG_VERSION"), "pid": std::process::id() }),
+            json!({
+                "ok": true,
+                "version": env!("CARGO_PKG_VERSION"),
+                "pid": std::process::id(),
+                "gate": port_open(ctx.gate_port),
+            }),
         ),
         ("GET", "/state") => {
             let body = state_json(ctx);
@@ -449,6 +459,11 @@ fn main() {
         .ok()
         .and_then(|v| v["HTTP_PROXY"].as_str().map(ToOwned::to_owned))
         .unwrap_or_else(|| "http://127.0.0.1:18120".into());
+    let gate_port = gate
+        .rsplit(':')
+        .next()
+        .and_then(|p| p.trim_end_matches('/').parse::<u16>().ok())
+        .unwrap_or(18120);
     let gate_up = wait_gate(&gate, Duration::from_secs(5));
 
     let url_for_watch = engine_url.clone();
@@ -468,6 +483,7 @@ fn main() {
         token,
         engine_port,
         gate,
+        gate_port,
         started: now_ms(),
     };
     println!(
