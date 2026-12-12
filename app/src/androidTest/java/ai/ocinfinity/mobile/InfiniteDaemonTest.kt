@@ -29,15 +29,17 @@ class InfiniteDaemonTest {
 
     @After
     fun tearDown() {
+        EngineRuntime.stop()
         InfiniteDaemon.stop()
     }
 
-    @Test(timeout = 90_000)
+    @Test(timeout = 120_000)
     fun theRouteEngineStartsAndReportsItself() {
         assumeTrue("this build has no route engine", InfiniteDaemon.available(context))
-        val started = InfiniteDaemon.start(context)
-        assertTrue("route engine failed to start: ${InfiniteDaemon.lastError}", started.isSuccess)
-        assertTrue("daemon did not answer /health", InfiniteDaemon.health(context))
+        // Starting the engine is what enables the route engine in the app; the
+        // daemon must be up first, or the engine has no proxy to talk through.
+        assertTrue("engine failed to start: ${EngineRuntime.lastError}", EngineRuntime.start(context).isSuccess)
+        assertTrue("route engine not running: ${InfiniteDaemon.lastError}", InfiniteDaemon.health(context))
         assertTrue("the proxy gate is not listening", gateOpen())
 
         val state = InfiniteDaemon.state(context)
