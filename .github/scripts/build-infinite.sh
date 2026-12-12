@@ -95,7 +95,11 @@ cp "$CARGO_TARGET_DIR/wireproxy-$arch" "$stage/libwireproxy_exec.so"
 "$toolchain/llvm-strip" --strip-unneeded "$stage/liboc_infinite_exec.so"
 
 echo "=== checks ==="
-"$toolchain/llvm-readelf" -h "$stage/liboc_infinite_exec.so" | grep -q "$machine" \
+echo "ndk: $ndk"
+ls -l "$toolchain/llvm-readelf" || true
+header="$("$toolchain/llvm-readelf" -h "$stage/liboc_infinite_exec.so")"
+echo "$header" | sed -n '1,12p'
+echo "$header" | grep -q "$machine" \
   || { echo "daemon is not $machine"; exit 1; }
 "$toolchain/llvm-readelf" -h "$stage/libwireproxy_exec.so" | grep -q "$machine" \
   || { echo "wireproxy is not $machine"; exit 1; }
