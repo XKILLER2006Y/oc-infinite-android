@@ -34,10 +34,75 @@ class MarkdownParserTest {
     }
 
     @Test
-    fun `numbered lists lose their marker`() {
+    fun `numbered lists keep their number`() {
         val blocks = MarkdownParser.parse("1. first\n2. second")
-        assertEquals(MdBlock.Bullet("first"), blocks[0])
-        assertEquals(MdBlock.Bullet("second"), blocks[1])
+        assertEquals(MdBlock.Ordered("1", "first"), blocks[0])
+        assertEquals(MdBlock.Ordered("2", "second"), blocks[1])
+    }
+
+    @Test
+    fun `indented bullets carry their depth`() {
+        val blocks = MarkdownParser.parse("- top\n  - nested")
+        assertEquals(MdBlock.Bullet("top", 0), blocks[0])
+        assertEquals(MdBlock.Bullet("nested", 1), blocks[1])
+    }
+
+    @Test
+    fun `a quote merges its lines and drops the marker`() {
+        val blocks = MarkdownParser.parse("> first\n> second")
+        assertEquals(1, blocks.size)
+        assertEquals(MdBlock.Quote("first\nsecond"), blocks[0])
+    }
+
+    @Test
+    fun `a horizontal rule is not a list item`() {
+        val blocks = MarkdownParser.parse("above\n\n---\n\nbelow")
+        assertEquals(3, blocks.size)
+        assertEquals(MdBlock.Rule, blocks[1])
+    }
+
+    @Test
+    fun `a table keeps header, alignment and rows`() {
+        val blocks = MarkdownParser.parse(
+            """
+            | name | count |
+            |:-----|------:|
+            | a    | 1     |
+            | b    | 2     |
+            """.trimIndent(),
+        )
+        val table = blocks.single() as MdBlock.Table
+        assertEquals(listOf("name", "count"), table.header)
+        assertEquals(
+            listOf(MdBlock.Table.Column.Start, MdBlock.Table.Column.End),
+            table.align,
+        )
+        assertEquals(listOf(listOf("a", "1"), listOf("b", "2")), table.rows)
+    }
+
+    @Test
+    fun `a table without a separator stays prose`() {
+        val blocks = MarkdownParser.parse("| not | a table |")
+        assertTrue(blocks.single() is MdBlock.Paragraph)
+    }
+
+    @Test
+    fun `a row with missing cells does not throw`() {
+        val blocks = MarkdownParser.parse("| a | b |\n|---|---|\n| only |")
+        val table = blocks.single() as MdBlock.Table
+        assertEquals(listOf("only"), table.rows.single())
+    }
+
+    @Test
+    fun `tilde fences are code too`() {
+        val blocks = MarkdownParser.parse("~~~ts\nlet x = 1\n~~~")
+        assertEquals(MdBlock.Code("ts", "let x = 1"), blocks.single())
+    }
+
+    @Test
+    fun `fence info keeps only the language`() {
+        val blocks = MarkdownParser.parse("```kotlin title=Main\nval x = 1\n```")
+        assertEquals("kotlin", (blocks.single() as MdBlock.Code).lang)
     }
 
     @Test
