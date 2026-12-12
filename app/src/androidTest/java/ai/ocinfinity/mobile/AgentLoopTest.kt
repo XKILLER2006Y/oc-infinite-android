@@ -47,6 +47,7 @@ class AgentLoopTest {
 
     private lateinit var provider: MockProvider
     private lateinit var config: File
+    private val approved = AtomicInteger(0)
 
     @Before
     fun setUp() {
@@ -85,6 +86,7 @@ class AgentLoopTest {
         Log.i(TAG, "models: ${models.take(400)}")
 
         val sessionID = createSession()
+        val approver = startApprover(sessionID)
         val prompt = request(
             "/api/session/$sessionID/prompt",
             "POST",
@@ -99,7 +101,8 @@ class AgentLoopTest {
         val messages = waitUntil("/api/session/$sessionID/message?limit=50&order=asc", 120_000) {
             it.contains("OC_LOOP_DONE")
         }
-        Log.i(TAG, "messages: ${messages.take(2000)}")
+        approver.interrupt()
+        Log.i(TAG, "messages: ${messages.take(2000)} (approvals=${approved.get()})")
 
         assertTrue("the shell tool never ran: $messages", messages.contains("\"name\":\"shell\""))
         assertTrue("tool output missing: $messages", messages.contains("oc-loop-ok"))
@@ -109,12 +112,48 @@ class AgentLoopTest {
     }
 
     private fun createSession(): String {
+        // Nobody is present to tap a permission sheet in an instrumented run, so
+        // the session itself allows the command the mock model is going to ask
+        // for. Session rules layer over the agent's, last match wins.
+        val allowAll = JSONArray().put(
+            JSONObject().put("action", "*").put("resource", "*").put("effect", "allow"),
+        )
         val body = JSONObject()
             .put("title", "agent loop")
             .put("model", JSONObject().put("id", "mock-model").put("providerID", "mock"))
+            .put("permissions", allowAll)
         val response = request("/api/session", "POST", body.toString())
         assertTrue("create session failed: ${response.second.take(500)}", response.first == 200)
         return JSONObject(response.second).getJSONObject("data").getString("id")
+    }
+
+    /**
+     * Safety net: if any rule still asks, answer it once so the run keeps going.
+     * Also proves the reply endpoint the permission bar uses.
+     */
+    private fun startApprover(sessionID: String): Thread {
+        val thread = Thread {
+            while (!Thread.currentThread().isInterrupted) {
+                val pending = runCatching { request("/api/session/$sessionID/permission") }.getOrNull()
+                val data = pending?.second?.let { runCatching { JSONObject(it).arrOrNull("data") }.getOrNull() }
+                data?.objects()?.forEach { item ->
+                    val id = item.str("id") ?: return@forEach
+                    Log.i(TAG, "approving permission ${item.str("action")} ${item.str("resources")}")
+                    runCatching {
+                        request(
+                            "/api/session/$sessionID/permission/$id/reply",
+                            "POST",
+                            JSONObject().put("decision", "once").toString(),
+                        )
+                    }
+                    approved.incrementAndGet()
+                }
+                Thread.sleep(700)
+            }
+        }
+        thread.isDaemon = true
+        thread.start()
+        return thread
     }
 
     private fun request(path: String, method: String = "GET", body: String? = null): Pair<Int, String> {
