@@ -146,7 +146,7 @@ All builds happen in GitHub Actions, on purpose. Nothing is compiled on the deve
 
 ```
 .github/workflows/android.yml    → unit tests + staged engine/runtime + debug/release APKs
-.github/workflows/device.yml     → emulator: Compose UI tests, EngineBootTest, screenshots
+.github/workflows/device.yml     → emulator: Compose UI tests, EngineBootTest, ShippedToolsTest, AgentLoopTest, screenshots
 .github/workflows/engine.yml     → oc-engine-android-arm64.tar.gz
 .github/workflows/runtime.yml    → node-runtime-{aarch64,x86_64}.tar.gz
 ```

@@ -14,9 +14,12 @@
         </intent>
     </queries>
 
+    <!-- The app installs its own ~200 MB runtime under filesDir and seals keys
+         with a Keystore key that backups cannot carry, so auto-backup would
+         only produce a large, unreadable blob. -->
     <application
         android:name=".OcApp"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"

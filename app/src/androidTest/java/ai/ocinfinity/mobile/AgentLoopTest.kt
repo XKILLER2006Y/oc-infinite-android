@@ -86,7 +86,7 @@ class AgentLoopTest {
         Log.i(TAG, "models: ${models.take(400)}")
 
         val sessionID = createSession()
-        val approver = startApprover(sessionID)
+        val stopApprover = startApprover(sessionID)
         val prompt = request(
             "/api/session/$sessionID/prompt",
             "POST",
@@ -101,7 +101,7 @@ class AgentLoopTest {
         val messages = waitUntil("/api/session/$sessionID/message?limit=50&order=asc", 120_000) {
             it.contains("OC_LOOP_DONE")
         }
-        approver.interrupt()
+        stopApprover()
         Log.i(TAG, "messages: ${messages.take(2000)} (approvals=${approved.get()})")
 
         assertTrue("the shell tool never ran: $messages", messages.contains("\"name\":\"shell\""))
@@ -131,9 +131,12 @@ class AgentLoopTest {
      * Safety net: if any rule still asks, answer it once so the run keeps going.
      * Also proves the reply endpoint the permission bar uses.
      */
-    private fun startApprover(sessionID: String): Thread {
+    private fun startApprover(sessionID: String): () -> Unit {
+        val stop = AtomicBoolean(false)
         val thread = Thread {
-            while (!Thread.currentThread().isInterrupted) {
+            // A plain interrupt would surface as an uncaught
+            // InterruptedException and take the test process down with it.
+            while (!stop.get()) {
                 val pending = runCatching { request("/api/session/$sessionID/permission") }.getOrNull()
                 val data = pending?.second?.let { runCatching { JSONObject(it).arrOrNull("data") }.getOrNull() }
                 data?.objects()?.forEach { item ->
@@ -148,12 +151,12 @@ class AgentLoopTest {
                     }
                     approved.incrementAndGet()
                 }
-                Thread.sleep(700)
+                runCatching { Thread.sleep(700) }
             }
         }
         thread.isDaemon = true
         thread.start()
-        return thread
+        return { stop.set(true) }
     }
 
     private fun request(path: String, method: String = "GET", body: String? = null): Pair<Int, String> {
