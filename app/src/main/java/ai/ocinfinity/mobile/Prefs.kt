@@ -115,6 +115,13 @@ class Prefs(context: Context) {
             sp.edit().putBoolean("dynamicColor", value).apply()
         }
 
+    /** Terminal text size in sp; the screen clamps it to a readable range. */
+    var terminalFont: Int
+        get() = sp.getInt("terminalFont", 12)
+        set(value) {
+            sp.edit().putInt("terminalFont", value).apply()
+        }
+
     /** Absolute path the engine should run new sessions in; blank uses the engine default. */
     var workdir: String
         get() = sp.getString("workdir", "") ?: ""

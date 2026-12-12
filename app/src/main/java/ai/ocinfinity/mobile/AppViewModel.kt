@@ -57,6 +57,7 @@ data class UiState(
     val terminalRevision: Long = 0L,
     val terminalConnected: Boolean = false,
     val terminalError: String? = null,
+    val terminalFont: Int = 12,
     val providerKeys: Map<String, String> = emptyMap(),
     val streamConnected: Boolean = false,
     val latency: Long? = null,
@@ -107,6 +108,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             accent = prefs.accent,
             dynamic = prefs.dynamicColor,
             workdir = prefs.workdir,
+            terminalFont = TerminalModel.clampFont(prefs.terminalFont),
             providerKeys = prefs.providerKeys,
         )
     }
@@ -883,6 +885,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setWorkdir(value: String) {
         prefs.workdir = value
         ui = ui.copy(workdir = prefs.workdir)
+    }
+
+    /** Terminal text size, clamped so a pinch or a tap cannot make it unusable. */
+    fun setTerminalFont(sp: Int) {
+        val size = TerminalModel.clampFont(sp)
+        prefs.terminalFont = size
+        ui = ui.copy(terminalFont = size)
     }
 
     /** Shared-storage access can change while the app is backgrounded. */

@@ -120,6 +120,27 @@ class TerminalModel(cols: Int = 80, rows: Int = 24) {
         return out.toString().trimEnd()
     }
 
+    /**
+     * Everything the session printed: scrollback, then the live screen, with
+     * trailing blank rows dropped. This is what Copy hands to the clipboard, so
+     * a build log copied after the fact is still whole.
+     */
+    fun transcriptText(): String {
+        val lines = ArrayList<String>(history.size + rows)
+        for (row in 0 until history.size) {
+            val cells = history[row]
+            val out = StringBuilder(cells.size)
+            for (cell in cells) {
+                if (cell.continuation) continue
+                out.append(cell.text.ifEmpty { " " })
+            }
+            lines.add(out.toString().trimEnd())
+        }
+        for (row in 0 until rows) lines.add(rowText(row))
+        while (lines.isNotEmpty() && lines.last().isEmpty()) lines.removeAt(lines.lastIndex)
+        return lines.joinToString("\n")
+    }
+
     fun reset() {
         buffer = blankGrid(cols, rows)
         normalBuffer = null
@@ -814,6 +835,12 @@ class TerminalModel(cols: Int = 80, rows: Int = 24) {
 
         /** Long enough for a build log, small enough to stay cheap on a phone. */
         const val HISTORY_LIMIT = 2_000
+
+        const val MIN_FONT_SP = 9
+        const val MAX_FONT_SP = 20
+
+        /** Keeps terminal text readable at any zoom a tap or gesture can reach. */
+        fun clampFont(sp: Int): Int = sp.coerceIn(MIN_FONT_SP, MAX_FONT_SP)
 
         private fun blankGrid(cols: Int, rows: Int): Array<TerminalCell> =
             Array(cols * rows) { TerminalCell() }

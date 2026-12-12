@@ -97,11 +97,11 @@ fun TerminalScreen(vm: AppViewModel) {
     val clipboard = LocalClipboardManager.current
     val focus = remember { FocusRequester() }
     val measurer = rememberTextMeasurer()
-    val style = remember {
+    val style = remember(ui.terminalFont) {
         TextStyle(
             fontFamily = FontFamily.Monospace,
-            fontSize = 12.sp,
-            lineHeight = 15.sp,
+            fontSize = ui.terminalFont.sp,
+            lineHeight = (ui.terminalFont * 1.25f).sp,
             color = Color.Unspecified,
         )
     }
@@ -389,6 +389,8 @@ fun TerminalScreen(vm: AppViewModel) {
             KeyCap("tab") { vm.terminalSend("\t") }
             KeyCap("ctrl", active = ctrl) { ctrl = !ctrl }
             KeyCap("alt", active = alt) { alt = !alt }
+            KeyCap("A−") { vm.setTerminalFont(ui.terminalFont - 1) }
+            KeyCap("A+") { vm.setTerminalFont(ui.terminalFont + 1) }
             KeyCap("⌃C") { vm.terminalSend("\u0003") }
             KeyCap("↑") {
                 vm.terminalSend(if (model.applicationCursor) "\u001bOA" else "\u001b[A")
@@ -403,7 +405,7 @@ fun TerminalScreen(vm: AppViewModel) {
                 vm.terminalSend(if (model.applicationCursor) "\u001bOC" else "\u001b[C")
             }
             KeyCap("copy") {
-                val text = model.bufferText()
+                val text = model.transcriptText()
                 if (text.isNotEmpty()) clipboard.setText(AnnotatedString(text))
             }
             KeyCap("paste") {

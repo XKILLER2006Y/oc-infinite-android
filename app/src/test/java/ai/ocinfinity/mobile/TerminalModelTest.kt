@@ -291,6 +291,27 @@ class TerminalModelTest {
     }
 
     @Test
+    fun `transcript includes history and the live screen`() {
+        val screen = model(4, 2)
+        screen.feed("a\r\nb\r\nc")
+        assertEquals("a\nb\nc", screen.transcriptText())
+    }
+
+    @Test
+    fun `transcript keeps interior blank lines and drops trailing ones`() {
+        val screen = model(4, 4)
+        screen.feed("a\r\n\r\nb")
+        assertEquals("a\n\nb", screen.transcriptText())
+    }
+
+    @Test
+    fun `font size is clamped to a readable range`() {
+        assertEquals(TerminalModel.MIN_FONT_SP, TerminalModel.clampFont(1))
+        assertEquals(TerminalModel.MAX_FONT_SP, TerminalModel.clampFont(99))
+        assertEquals(14, TerminalModel.clampFont(14))
+    }
+
+    @Test
     fun `shrinking rows keeps the cursor and pushes the top into history`() {
         val screen = model(4, 4)
         screen.feed("a\r\nb\r\nc\r\nd")

@@ -53,6 +53,7 @@ across sessions and reinstalls.
 - The composer is the only elevated surface in chat; everything else is flat with a hairline border.
 - Tool output is collapsed by default. A tool card shows name, status dot, one-line title, and expands to input/output.
 - Reasoning is collapsed and labelled, never rendered as body text.
+- Answers render the way models write them: bold, italic, inline code and strikethrough; links are tappable (markdown links, angle links and bare URLs, with prose punctuation trimmed); ordered lists keep their numbers; nesting becomes depth; quotes get a lime rail; rules become a hairline. Pipe tables render as a scrollable grid with the alignment the separator asked for. A code block longer than 26 lines collapses to 20 with a Show-all control, and Copy is always one tap away.
 - Permissions interrupt: one banner, three decisions sized for a thumb, no modal.
 - Busy is always visible: a dot in the header, a working row at the end of the transcript, and a stop button replacing send.
 - The terminal states its own health: a status rail above the grid reads
@@ -64,4 +65,8 @@ across sessions and reinstalls.
   past, because it belongs to the present. Shrinking the screen (keyboard open)
   keeps the cursor visible and moves the lines it displaces into scrollback, the
   way a desktop terminal does.
+- Terminal text size is a first-class control: `A−`/`A+` in the key bar steps it
+  between 9 and 20 sp and the choice survives restarts. Copy hands over the whole
+  transcript (scrollback plus screen) with trailing blanks trimmed, not just the
+  visible page.
 - Errors stay inline (banner above the transcript), never a toast for something that changes the screen.

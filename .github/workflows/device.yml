@@ -16,8 +16,10 @@ on:
       - ".github/workflows/device.yml"
 
 concurrency:
-  group: device-${{ github.ref }}
-  cancel-in-progress: true
+  # Per commit, not per branch: an evidence run must never be cancelled by the
+  # next push, or a release tag ships without a device record for its own tree.
+  group: device-${{ github.sha }}
+  cancel-in-progress: false
 
 env:
   ENGINE_TAG: engine-v0.2.1
