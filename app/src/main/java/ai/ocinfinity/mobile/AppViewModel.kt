@@ -1013,6 +1013,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun terminalClear() {
+        // Ctrl-L asks the shell to clear its own screen. Resetting the model
+        // alone would leave the shell's cursor and erase state pointing at text
+        // the model no longer has, so the next prompt paints in the wrong place.
+        val live = terminal
+        if (live != null && ui.terminalConnected) {
+            live.send("\u000c")
+            return
+        }
         terminalModel.reset()
         ui = ui.copy(terminalRevision = terminalModel.revision)
     }

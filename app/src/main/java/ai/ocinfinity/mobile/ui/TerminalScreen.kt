@@ -67,11 +67,13 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -82,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ai.ocinfinity.mobile.AppViewModel
 import ai.ocinfinity.mobile.TerminalCell
+import ai.ocinfinity.mobile.TerminalInput
 import ai.ocinfinity.mobile.TerminalModel
 import ai.ocinfinity.mobile.TerminalRuns
 
@@ -111,7 +114,14 @@ fun TerminalScreen(vm: AppViewModel) {
     }
     var ctrl by remember { mutableStateOf(false) }
     var alt by remember { mutableStateOf(false) }
-    var typed by remember { mutableStateOf("") }
+    var input by remember {
+        mutableStateOf(
+            TextFieldValue(
+                TerminalInput.SENTINEL,
+                TextRange(TerminalInput.SENTINEL.length),
+            ),
+        )
+    }
     var scroll by remember { mutableStateOf(0) }
     var seenHistory by remember { mutableStateOf(model.historySize) }
 
@@ -422,15 +432,11 @@ fun TerminalScreen(vm: AppViewModel) {
         }
 
         BasicTextField(
-            value = typed,
+            value = input,
             onValueChange = { next ->
-                if (next.isEmpty()) {
-                    typed = ""
-                } else {
-                    val added = if (next.startsWith(typed)) next.substring(typed.length) else next
-                    typed = ""
-                    type(added)
-                }
+                val edit = TerminalInput.diff(input.text, next.text)
+                input = TextFieldValue(edit.value, TextRange(edit.value.length))
+                edit.send?.let { type(it) }
             },
             modifier = Modifier
                 .size(1.dp)
