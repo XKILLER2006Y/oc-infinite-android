@@ -20,9 +20,10 @@ class TerminalRunsTest {
         val screen = TerminalModel(4, 1)
         screen.feed("a\u001b[32mb")
         val runs = TerminalRuns.rows(screen)[0]
-        assertEquals(2, runs.size)
+        assertEquals(3, runs.size)
         assertEquals("a", runs[0].text)
-        assertEquals("b   ", runs[1].text)
+        assertEquals("b", runs[1].text)
         assertEquals(2, runs[1].fg)
+        assertEquals("  ", runs[2].text)
     }
 }

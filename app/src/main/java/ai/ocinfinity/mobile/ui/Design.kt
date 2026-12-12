@@ -1,5 +1,6 @@
 package ai.ocinfinity.mobile.ui
 
+import android.animation.ValueAnimator
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -85,6 +87,62 @@ fun OcBackdrop(modifier: Modifier = Modifier, content: @Composable BoxScope.() -
         content = content,
     )
 }
+
+/**
+ * False when the system has animations turned off (accessibility or battery
+ * saver). Every decorative loop checks this, so nothing pulses forever on a
+ * device that asked for stillness.
+ */
+@Composable
+fun rememberMotionEnabled(): Boolean = remember { ValueAnimator.areAnimatorsEnabled() }
+
+/**
+ * A project's mark: one letter over a deterministic colour, the way the OpenCode
+ * app gives every project a stable face. The seed is the project name, so the
+ * same folder keeps the same colour across sessions.
+ */
+@Composable
+fun ProjectAvatar(
+    name: String,
+    seed: String = name,
+    size: Int = 38,
+    modifier: Modifier = Modifier,
+) {
+    val tone = remember(seed) {
+        AvatarColors[(seed.hashCode() and 0x7FFFFFFF) % AvatarColors.size]
+    }
+    val initial = remember(name) {
+        name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "·"
+    }
+    val radius = RoundedCornerShape((size / 3).dp)
+    Box(
+        modifier = modifier
+            .size(size.dp)
+            .clip(radius)
+            .background(tone.copy(alpha = 0.20f))
+            .border(1.dp, tone.copy(alpha = 0.45f), radius),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = initial,
+            color = tone,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = (size / 2.4).sp,
+        )
+    }
+}
+
+private val AvatarColors = listOf(
+    Color(0xFFEE7330),
+    Color(0xFFE7AF36),
+    Color(0xFF0096B8),
+    Color(0xFF2EAF5A),
+    Color(0xFFD92E3C),
+    Color(0xFFE4429E),
+    Color(0xFF3250DF),
+    Color(0xFF623BE2),
+    Color(0xFF7C8B84),
+)
 
 @Composable
 fun OcCard(
@@ -210,7 +268,7 @@ fun StatusDot(
     pulsing: Boolean = false,
 ) {
     val animated: Float
-    if (pulsing) {
+    if (pulsing && rememberMotionEnabled()) {
         val transition = rememberInfiniteTransition(label = "dot")
         val value by transition.animateFloat(
             initialValue = 1f,
@@ -248,7 +306,8 @@ fun Chip(
         .clip(RoundedCornerShape(50))
         .background(background)
         .border(1.dp, border, RoundedCornerShape(50))
-        .padding(horizontal = 12.dp, vertical = 7.dp)
+        .defaultMinSize(minHeight = 38.dp)
+        .padding(horizontal = 12.dp, vertical = 8.dp)
     val target = if (handler != null) {
         base.clickable(
             indication = LocalIndication.current,
@@ -382,6 +441,18 @@ fun Hairline(modifier: Modifier = Modifier) {
 
 @Composable
 fun Shimmer(modifier: Modifier = Modifier, height: Int = 64) {
+    val base = MaterialTheme.colorScheme.surfaceContainer
+    val highlight = MaterialTheme.colorScheme.surfaceContainerHigh
+    if (!rememberMotionEnabled()) {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(height.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(base),
+        )
+        return
+    }
     val transition = rememberInfiniteTransition(label = "shimmer")
     val progress by transition.animateFloat(
         initialValue = -1f,
@@ -389,8 +460,6 @@ fun Shimmer(modifier: Modifier = Modifier, height: Int = 64) {
         animationSpec = infiniteRepeatable(tween(1500), RepeatMode.Restart),
         label = "shimmer-progress",
     )
-    val base = MaterialTheme.colorScheme.surfaceContainer
-    val highlight = MaterialTheme.colorScheme.surfaceContainerHigh
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -538,21 +607,22 @@ fun SheetHeader(
     subtitle: String? = null,
     kicker: String = "oc infinite",
 ) {
-    Column(modifier = Modifier.padding(bottom = 6.dp)) {
+    Column(modifier = Modifier.padding(bottom = 10.dp)) {
         Text(
             text = kicker.uppercase(),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.primary,
+            letterSpacing = 1.6.sp,
         )
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
         Text(text = title, style = MaterialTheme.typography.headlineSmall)
         if (subtitle != null) {
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                lineHeight = 18.sp,
+                lineHeight = 22.sp,
             )
         }
     }

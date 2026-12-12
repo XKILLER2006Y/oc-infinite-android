@@ -100,6 +100,7 @@ class TerminalModelTest {
         val screen = model()
         screen.feed("main")
         screen.feed("\u001b[?1049h")
+        screen.feed("\u001b[H")
         screen.feed("alt")
         assertEquals("alt", screen.rowText(0))
         screen.feed("\u001b[?1049l")

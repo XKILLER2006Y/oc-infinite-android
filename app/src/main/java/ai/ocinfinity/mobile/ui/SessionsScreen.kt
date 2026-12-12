@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,8 +29,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -47,8 +51,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -116,12 +125,23 @@ fun SessionsScreen(vm: AppViewModel) {
                             },
                             action = {
                                 if (ui.search.isBlank()) {
-                                    PrimaryAction(
-                                        text = "Start a session",
-                                        modifier = Modifier.widthIn(min = 220.dp),
-                                        minHeight = 50,
-                                        onClick = { vm.newSession() },
-                                    )
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        PrimaryAction(
+                                            text = "Start a session",
+                                            modifier = Modifier.widthIn(min = 220.dp),
+                                            minHeight = 50,
+                                            onClick = { vm.newSession() },
+                                        )
+                                        GhostAction(
+                                            text = "Open terminal",
+                                            modifier = Modifier.widthIn(min = 220.dp),
+                                            minHeight = 48,
+                                            onClick = { vm.openTerminal() },
+                                        )
+                                    }
                                 }
                             },
                         )
@@ -165,6 +185,18 @@ fun SessionsScreen(vm: AppViewModel) {
                     }
                 }
             }
+
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(140.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Transparent, MaterialTheme.colorScheme.background),
+                        ),
+                    ),
+            )
 
             Box(
                 modifier = Modifier
@@ -241,13 +273,28 @@ private fun SessionsHeader(vm: AppViewModel, ui: UiState) {
                     )
                 }
             }
-            IconButton(onClick = { vm.openInfinite() }) {
+            IconButton(
+                onClick = { vm.openInfinite() },
+                modifier = Modifier.semantics { contentDescription = "Open Infinite" },
+            ) {
                 Text(
                     text = "∞",
                     fontSize = 21.sp,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            IconButton(
+                onClick = { vm.openTerminal() },
+                modifier = Modifier.semantics { contentDescription = "Terminal" },
+            ) {
+                Text(
+                    text = ">_",
+                    fontSize = 13.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             IconButton(onClick = { vm.refreshSessions() }) {
@@ -297,14 +344,16 @@ private fun SearchBar(ui: UiState, onSearch: (String) -> Unit) {
             .padding(horizontal = 20.dp),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .padding(start = 14.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = "⌕",
-                fontFamily = FontFamily.Monospace,
-                fontSize = 16.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Icon(
+                imageVector = Icons.Filled.Search,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(17.dp),
             )
             Spacer(Modifier.width(10.dp))
             BasicTextField(
@@ -328,14 +377,14 @@ private fun SearchBar(ui: UiState, onSearch: (String) -> Unit) {
                 },
             )
             if (ui.search.isNotEmpty()) {
-                Text(
-                    text = "CLEAR",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .clickable { onSearch("") }
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
-                )
+                IconButton(onClick = { onSearch("") }, modifier = Modifier.size(40.dp)) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = "Clear search",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
             }
         }
     }
@@ -372,55 +421,62 @@ private fun SessionCard(
             ),
     ) {
         Row(
-            modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 15.dp, bottom = 15.dp),
+            modifier = Modifier.padding(start = 14.dp, end = 2.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            ProjectAvatar(
+                name = session.projectName.ifBlank { session.title },
+                seed = session.projectName.ifBlank { session.id },
+                size = 36,
+            )
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (session.busy) {
-                        StatusDot(active = true, pulsing = true)
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    Text(
-                        text = session.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Spacer(Modifier.height(7.dp))
-                val meta = buildList {
-                    if (session.projectName.isNotBlank()) add(session.projectName)
-                    session.modelID?.let { add(it.substringAfter('/')) }
-                    Fmt.relative(session.updated).takeIf { it.isNotBlank() }?.let { add(it) }
-                }
                 Text(
-                    text = if (session.busy) "working" else meta.joinToString("  ·  "),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (session.busy) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = session.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                Spacer(Modifier.height(5.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (session.busy) {
+                        StatusDot(active = true, pulsing = true)
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    val meta = buildList {
+                        if (session.projectName.isNotBlank()) add(session.projectName)
+                        session.modelID?.let { add(it.substringAfter('/')) }
+                        Fmt.relative(session.updated).takeIf { it.isNotBlank() }?.let { add(it) }
+                    }
+                    Text(
+                        text = if (session.busy) "working" else meta.joinToString("  ·  "),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (session.busy) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                }
             }
 
             Fmt.money(session.cost).takeIf { it.isNotBlank() }?.let {
                 Text(
                     text = it,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.outline,
                     modifier = Modifier.padding(start = 8.dp),
                 )
             }
 
             Box {
                 IconButton(onClick = { menu = true }) {
-                    Text(
-                        text = "···",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 13.sp,
+                    Icon(
+                        imageVector = Icons.Filled.MoreVert,
+                        contentDescription = "Session actions",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
                     )
                 }
                 androidx.compose.material3.DropdownMenu(

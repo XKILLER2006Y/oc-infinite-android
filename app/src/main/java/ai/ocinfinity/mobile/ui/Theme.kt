@@ -174,34 +174,104 @@ private val ocShapes = Shapes(
 private fun ocTypography(): Typography {
     val base = Typography()
     return base.copy(
-        displaySmall = base.displaySmall.copy(
+        displayLarge = TextStyle(
+            fontFamily = FontFamily.SansSerif,
             fontWeight = FontWeight.SemiBold,
+            fontSize = 48.sp,
+            lineHeight = 52.sp,
+            letterSpacing = (-1.6).sp,
+        ),
+        displayMedium = TextStyle(
+            fontFamily = FontFamily.SansSerif,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 40.sp,
+            lineHeight = 46.sp,
+            letterSpacing = (-1.4).sp,
+        ),
+        displaySmall = TextStyle(
+            fontFamily = FontFamily.SansSerif,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 34.sp,
+            lineHeight = 40.sp,
             letterSpacing = (-1.2).sp,
         ),
-        headlineMedium = base.headlineMedium.copy(
+        headlineLarge = TextStyle(
+            fontFamily = FontFamily.SansSerif,
             fontWeight = FontWeight.SemiBold,
+            fontSize = 30.sp,
+            lineHeight = 36.sp,
             letterSpacing = (-0.8).sp,
         ),
-        headlineSmall = base.headlineSmall.copy(
+        headlineMedium = TextStyle(
+            fontFamily = FontFamily.SansSerif,
             fontWeight = FontWeight.SemiBold,
-            letterSpacing = (-0.5).sp,
+            fontSize = 26.sp,
+            lineHeight = 32.sp,
+            letterSpacing = (-0.6).sp,
         ),
-        titleLarge = base.titleLarge.copy(
+        headlineSmall = TextStyle(
+            fontFamily = FontFamily.SansSerif,
             fontWeight = FontWeight.SemiBold,
+            fontSize = 22.sp,
+            lineHeight = 28.sp,
+            letterSpacing = (-0.4).sp,
+        ),
+        titleLarge = TextStyle(
+            fontFamily = FontFamily.SansSerif,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 20.sp,
+            lineHeight = 26.sp,
             letterSpacing = (-0.3).sp,
         ),
-        titleMedium = base.titleMedium.copy(
+        titleMedium = TextStyle(
+            fontFamily = FontFamily.SansSerif,
             fontWeight = FontWeight.Medium,
+            fontSize = 16.sp,
+            lineHeight = 22.sp,
             letterSpacing = (-0.1).sp,
         ),
-        bodyLarge = base.bodyLarge.copy(letterSpacing = 0.sp),
-        bodyMedium = base.bodyMedium.copy(letterSpacing = 0.05.sp),
-        labelMedium = base.labelMedium.copy(letterSpacing = 0.2.sp),
+        titleSmall = TextStyle(
+            fontFamily = FontFamily.SansSerif,
+            fontWeight = FontWeight.Medium,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+        ),
+        bodyLarge = TextStyle(
+            fontFamily = FontFamily.SansSerif,
+            fontWeight = FontWeight.Normal,
+            fontSize = 16.sp,
+            lineHeight = 24.sp,
+        ),
+        bodyMedium = TextStyle(
+            fontFamily = FontFamily.SansSerif,
+            fontWeight = FontWeight.Normal,
+            fontSize = 15.sp,
+            lineHeight = 22.sp,
+        ),
+        bodySmall = TextStyle(
+            fontFamily = FontFamily.SansSerif,
+            fontWeight = FontWeight.Normal,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+        ),
+        labelLarge = TextStyle(
+            fontFamily = FontFamily.SansSerif,
+            fontWeight = FontWeight.Medium,
+            fontSize = 14.sp,
+            lineHeight = 18.sp,
+        ),
+        labelMedium = TextStyle(
+            fontFamily = FontFamily.SansSerif,
+            fontWeight = FontWeight.Medium,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            letterSpacing = 0.1.sp,
+        ),
         labelSmall = TextStyle(
             fontFamily = FontFamily.Monospace,
             fontSize = 10.sp,
             lineHeight = 14.sp,
-            letterSpacing = 1.1.sp,
+            letterSpacing = 1.0.sp,
             fontWeight = FontWeight.Medium,
         ),
     )

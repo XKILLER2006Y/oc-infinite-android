@@ -32,7 +32,7 @@ fun Root(vm: AppViewModel, link: String?) {
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) vm.onResume()
-        if (event == Lifecycle.Event.ON_STOP) vm.onPause()
+            if (event == Lifecycle.Event.ON_STOP) vm.onPause()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -58,15 +58,20 @@ fun Root(vm: AppViewModel, link: String?) {
     BackHandler(enabled = ui.screen == Screen.Chat) { vm.closeSession() }
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        val motion = rememberMotionEnabled()
         AnimatedContent(
             targetState = ui.screen,
             transitionSpec = {
-                val forward = targetState.ordinal > initialState.ordinal
-                val enter = slideInHorizontally(tween(260)) { width -> if (forward) width / 5 else -width / 5 } +
-                    fadeIn(tween(220))
-                val exit = slideOutHorizontally(tween(200)) { width -> if (forward) -width / 5 else width / 5 } +
-                    fadeOut(tween(160))
-                enter togetherWith exit
+                if (!motion) {
+                    fadeIn(tween(120)) togetherWith fadeOut(tween(90))
+                } else {
+                    val forward = targetState.ordinal > initialState.ordinal
+                    val enter = slideInHorizontally(tween(260)) { width -> if (forward) width / 5 else -width / 5 } +
+                        fadeIn(tween(220))
+                    val exit = slideOutHorizontally(tween(200)) { width -> if (forward) -width / 5 else width / 5 } +
+                        fadeOut(tween(160))
+                    enter togetherWith exit
+                }
             },
             label = "screen",
         ) { screen ->

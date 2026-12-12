@@ -69,6 +69,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -239,7 +241,7 @@ fun ChatScreen(vm: AppViewModel) {
             ) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(44.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                         .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
@@ -248,7 +250,7 @@ fun ChatScreen(vm: AppViewModel) {
                         },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("↓", color = MaterialTheme.colorScheme.primary, fontSize = 15.sp)
+                    Text("↓", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp)
                 }
             }
         }
@@ -369,6 +371,18 @@ private fun ChatTopBar(
                 color = MaterialTheme.colorScheme.primary,
             )
         }
+        IconButton(
+            onClick = onTerminal,
+            modifier = Modifier.semantics { contentDescription = "Terminal" },
+        ) {
+            Text(
+                text = ">_",
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Box {
             IconButton(onClick = { menu = true }) {
                 Icon(Icons.Filled.MoreVert, contentDescription = "More")
@@ -479,10 +493,10 @@ private fun Composer(
             OutlinedTextField(
                 value = input,
                 onValueChange = onInput,
-                placeholder = { Text("Message the agent…", fontSize = 14.sp) },
+                placeholder = { Text("Message the agent…", fontSize = 15.sp) },
                 maxLines = 7,
                 minLines = 1,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(
                     onSend = {
@@ -499,7 +513,7 @@ private fun Composer(
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 48.dp),
+                    .heightIn(min = 50.dp),
             )
             Row(
                 modifier = Modifier

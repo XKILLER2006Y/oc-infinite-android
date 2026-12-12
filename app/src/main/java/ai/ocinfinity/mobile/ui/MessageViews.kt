@@ -119,8 +119,9 @@ private fun UserMessage(message: ChatMessage, modifier: Modifier) {
                 text = Fmt.clock(message.created),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.outline,
-                modifier = Modifier.padding(top = 4.dp, end = 3.dp),
-                fontSize = 9.sp,
+                modifier = Modifier.padding(top = 5.dp, end = 3.dp),
+                fontSize = 10.sp,
+                letterSpacing = 0.6.sp,
             )
         }
     }
@@ -183,7 +184,8 @@ private fun AssistantMessage(message: ChatMessage, streaming: Boolean, modifier:
                 text = Fmt.money(message.cost),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.outline,
-                fontSize = 9.sp,
+                fontSize = 10.sp,
+                letterSpacing = 0.5.sp,
             )
         }
     }
@@ -229,6 +231,7 @@ private fun ReasoningCard(text: String) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = 44.dp)
                 .clickable { expanded = !expanded }
                 .padding(horizontal = 13.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -295,6 +298,7 @@ private fun ToolCard(tool: Part.Tool) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = 46.dp)
                 .clickable { expanded = !expanded }
                 .padding(horizontal = 13.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -309,10 +313,11 @@ private fun ToolCard(tool: Part.Tool) {
             )
             Spacer(Modifier.weight(1f))
             Text(
-                text = if (expanded) "HIDE" else "DETAIL",
+                text = if (expanded) "CLOSE" else "OPEN",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.outline,
                 fontSize = 9.sp,
+                letterSpacing = 0.8.sp,
             )
         }
         tool.title?.let {
@@ -467,18 +472,21 @@ private fun DecisionButton(
     }
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(11.dp))
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(12.dp))
             .background(background)
-            .border(border, RoundedCornerShape(11.dp))
+            .border(border, RoundedCornerShape(12.dp))
             .clickable { onClick() }
-            .padding(horizontal = 13.dp, vertical = 9.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = foreground,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 10.sp,
+            fontSize = 11.sp,
+            letterSpacing = 0.4.sp,
         )
     }
 }

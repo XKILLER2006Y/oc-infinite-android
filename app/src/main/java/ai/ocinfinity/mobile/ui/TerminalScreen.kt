@@ -15,14 +15,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -187,29 +190,51 @@ fun TerminalScreen(vm: AppViewModel) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 2.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+                .background(scheme.surfaceContainer)
+                .padding(start = 4.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = { vm.closeTerminal() }) {
-                Icon(Icons.Filled.ArrowBack, contentDescription = "Close terminal")
+                Icon(
+                    Icons.Filled.ArrowBack,
+                    contentDescription = "Close terminal",
+                    tint = scheme.onSurfaceVariant,
+                )
             }
             Column(Modifier.weight(1f)) {
-                Text("Terminal", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    text = model.title ?: when {
-                        ui.terminalError != null -> ui.terminalError
-                        ui.terminalConnected -> "shell · ${ui.workdir.ifBlank { "app workspace" }}"
-                        else -> "connecting"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (ui.terminalError != null) {
-                        scheme.error
-                    } else {
-                        scheme.onSurfaceVariant
-                    },
+                    text = model.title ?: "Terminal",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = scheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .background(
+                                when {
+                                    ui.terminalError != null -> scheme.error
+                                    ui.terminalConnected -> scheme.primary
+                                    else -> scheme.onSurfaceVariant
+                                },
+                                RoundedCornerShape(50),
+                            ),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = when {
+                            ui.terminalError != null -> ui.terminalError
+                            ui.terminalConnected -> ui.workdir.ifBlank { "app workspace" }
+                            else -> "connecting"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (ui.terminalError != null) scheme.error else scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
 
@@ -258,13 +283,18 @@ fun TerminalScreen(vm: AppViewModel) {
                         maxLines = model.rows,
                     )
                     if (model.cursorVisible) {
-                        val blink = rememberInfiniteTransition(label = "cursor")
-                        val cursorAlpha by blink.animateFloat(
-                            initialValue = 1f,
-                            targetValue = 0.25f,
-                            animationSpec = infiniteRepeatable(tween(620), RepeatMode.Reverse),
-                            label = "cursorAlpha",
-                        )
+                        val motion = rememberMotionEnabled()
+                        val cursorAlpha = if (motion) {
+                            val blink = rememberInfiniteTransition(label = "cursor")
+                            blink.animateFloat(
+                                initialValue = 1f,
+                                targetValue = 0.25f,
+                                animationSpec = infiniteRepeatable(tween(620), RepeatMode.Reverse),
+                                label = "cursorAlpha",
+                            ).value
+                        } else {
+                            0.75f
+                        }
                         val density = LocalDensity.current
                         Box(
                             modifier = Modifier
@@ -368,23 +398,26 @@ fun TerminalScreen(vm: AppViewModel) {
 @Composable
 private fun KeyCap(label: String, active: Boolean = false, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(10.dp)
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
+            .heightIn(min = 38.dp)
+            .clip(shape)
             .background(
-                if (active) scheme.primary.copy(alpha = 0.16f) else scheme.surfaceVariant,
+                if (active) scheme.primary.copy(alpha = 0.14f) else scheme.surfaceContainerHigh,
             )
             .border(
                 1.dp,
-                if (active) scheme.primary.copy(alpha = 0.45f) else scheme.outlineVariant,
-                RoundedCornerShape(8.dp),
+                if (active) scheme.primary.copy(alpha = 0.5f) else scheme.outlineVariant,
+                shape,
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 7.dp),
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, letterSpacing = 0.5.sp),
             color = if (active) scheme.primary else scheme.onSurface,
         )
     }

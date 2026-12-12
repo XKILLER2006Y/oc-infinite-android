@@ -11,18 +11,21 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -93,35 +96,34 @@ fun ConnectScreen(vm: AppViewModel) {
                 Chip(label = if (version.isBlank()) "mobile" else "v$version")
             }
 
-            Spacer(Modifier.height(30.dp))
+            Spacer(Modifier.height(40.dp))
 
             Text(
                 text = "Your agent.",
-                style = MaterialTheme.typography.displaySmall,
+                style = MaterialTheme.typography.displayMedium,
                 color = MaterialTheme.colorScheme.onBackground,
-                lineHeight = 44.sp,
             )
             Text(
                 text = "On your phone.",
-                style = MaterialTheme.typography.displaySmall,
+                style = MaterialTheme.typography.displayMedium,
                 color = MaterialTheme.colorScheme.primary,
-                lineHeight = 44.sp,
             )
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
 
             Text(
                 text = "The full engine runs here. Start it once and the phone is self-contained — no laptop, no cable, no relay.",
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                lineHeight = 22.sp,
+                lineHeight = 24.sp,
+                modifier = Modifier.widthIn(max = 460.dp),
             )
 
-            Spacer(Modifier.height(26.dp))
+            Spacer(Modifier.height(30.dp))
 
             EngineCard(vm, ui, onStart = engineStarter(vm))
 
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(34.dp))
 
             SectionLabel("or reach another machine", trailing = "optional")
             Spacer(Modifier.height(12.dp))
@@ -230,33 +232,15 @@ fun ConnectScreen(vm: AppViewModel) {
                 },
             )
 
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(10.dp))
 
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "How to connect",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .clickable { vm.openHelp() }
-                        .padding(horizontal = 6.dp, vertical = 10.dp),
-                )
-                Text(
-                    text = "Engine details",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .clickable { vm.openEngineSheet() }
-                        .padding(horizontal = 6.dp, vertical = 10.dp),
-                )
-                Text(
-                    text = "Appearance",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .clickable { vm.openSettings() }
-                        .padding(horizontal = 6.dp, vertical = 10.dp),
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                FooterLink("How to connect") { vm.openHelp() }
+                FooterLink("Engine details") { vm.openEngineSheet() }
+                FooterLink("Appearance") { vm.openSettings() }
             }
 
             if (ui.servers.isNotEmpty()) {
@@ -274,7 +258,16 @@ fun ConnectScreen(vm: AppViewModel) {
                 }
             }
 
-            Spacer(Modifier.height(26.dp))
+            Spacer(Modifier.height(24.dp))
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(MaterialTheme.colorScheme.outlineVariant),
+            )
+
+            Spacer(Modifier.height(18.dp))
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
@@ -312,16 +305,26 @@ private fun EngineCard(vm: AppViewModel, ui: UiState, onStart: () -> Unit) {
         EngineStatus.Unknown -> "Checking"
     }
 
+    val stateTone = when (engine.status) {
+        EngineStatus.Error -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    val borderTone = when (engine.status) {
+        EngineStatus.Running -> MaterialTheme.colorScheme.primary.copy(alpha = 0.32f)
+        EngineStatus.Error -> MaterialTheme.colorScheme.error.copy(alpha = 0.40f)
+        else -> MaterialTheme.colorScheme.outlineVariant
+    }
+
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer,
         shape = RoundedCornerShape(24.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(1.dp, borderTone),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(18.dp)) {
+        Column(Modifier.padding(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconTile(glyph = "›_", size = 34)
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = "ENGINE ON DEVICE",
@@ -331,9 +334,8 @@ private fun EngineCard(vm: AppViewModel, ui: UiState, onStart: () -> Unit) {
                     )
                     Text(
                         text = state,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (engine.status == EngineStatus.Error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = stateTone,
                     )
                 }
                 StatusDot(
@@ -343,17 +345,23 @@ private fun EngineCard(vm: AppViewModel, ui: UiState, onStart: () -> Unit) {
                 )
             }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
 
-            Text(
-                text = "127.0.0.1:${EngineManager.PORT}",
-                style = MaterialTheme.typography.bodySmall,
-                fontFamily = FontFamily.Monospace,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 11.sp,
-            )
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = RoundedCornerShape(9.dp),
+            ) {
+                Text(
+                    text = "127.0.0.1:${EngineManager.PORT}",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(18.dp))
 
             when (engine.status) {
                 EngineStatus.Running -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -406,6 +414,19 @@ private fun EngineCard(vm: AppViewModel, ui: UiState, onStart: () -> Unit) {
 }
 
 @Composable
+private fun FooterLink(text: String, onClick: () -> Unit) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .heightIn(min = 44.dp)
+            .clickable { onClick() }
+            .padding(horizontal = 10.dp, vertical = 12.dp),
+    )
+}
+
+@Composable
 private fun Field(
     value: String,
     onValue: (String) -> Unit,
@@ -425,6 +446,15 @@ private fun Field(
         keyboardOptions = KeyboardOptions(keyboardType = keyboard),
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         trailingIcon = trailing,
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+            cursorColor = MaterialTheme.colorScheme.primary,
+            focusedLabelColor = MaterialTheme.colorScheme.primary,
+            unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        ),
         modifier = Modifier.fillMaxWidth(),
     )
 }
