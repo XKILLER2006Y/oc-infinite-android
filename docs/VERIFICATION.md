@@ -15,7 +15,7 @@ one does not start until the previous one is green. Red runs are listed too.
 
 | Run | Commit | Result |
 |---|---|---|
-| [48966048286](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48966048286) | `0fddb8d` | success — copy label, provider test discovers a free model instead of hardcoding one |
+| [48966048286](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48966048286) | `b3f6f54` | success — terminal: queued size and early input, alt screen kept out of history, `ED 3`, DEL backspace |
 | [48966680475](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48966680475) | `a415768` | success — chat: fixed cursor direction, stable merge key, single-flight send, follow-tail |
 | [48967006628](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48967006628) | `4e3c743` | success — pairing confirmation, sealed tokens with migration, durable sign-out |
 | [48967312529](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48967312529) | `f56ad5f` | **failure** — `EmbeddedEngine.kt:175` called `Process.pid()`, which is not in the Android compile stub |

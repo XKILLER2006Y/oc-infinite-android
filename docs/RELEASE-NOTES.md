@@ -22,7 +22,9 @@ intact. The cap is deliberate: a build log fits comfortably, and a runaway
   screen never touches history.
 - Resizing follows xterm: when the keyboard opens, rows are trimmed from the
   bottom while there is room, and only the rows the cursor needs move into
-  scrollback. The prompt stays on screen.
+  scrollback. The prompt stays on screen. Growing the window again adds blank
+  rows instead of pulling rows back out of history — the same choice xterm makes
+  when it does not reflow — so the row you scrolled past stays where it is.
 
 ## Answers render the way models write them
 

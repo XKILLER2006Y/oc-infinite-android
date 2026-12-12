@@ -1,0 +1,5 @@
+# Shell scripts and the vendored CA bundle must reach the Linux runner with LF.
+# A Windows checkout otherwise hands bash a CRLF script and changes the digest of
+# the PEM that fetch-engine.sh verifies.
+*.sh  text eol=lf
+*.pem text eol=lf
