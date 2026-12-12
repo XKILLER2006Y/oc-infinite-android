@@ -7,6 +7,17 @@ name: device
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "app/src/**"
+      - "app/build.gradle.kts"
+      - "gradle/**"
+      - ".github/workflows/device.yml"
+
+concurrency:
+  group: device-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   ENGINE_TAG: engine-v0.2.1
@@ -16,6 +27,14 @@ jobs:
   emulator:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        # 34 is the stable floor; 36 is where the instrumentation classloader
+        # changed and the coroutines ServiceLoader check started failing. The
+        # phone was 37, so 36 is the closest image the runner can boot.
+        api-level: [34, 36]
+    name: emulator-${{ matrix.api-level }}
     steps:
       - uses: actions/checkout@v4
 
@@ -41,7 +60,7 @@ jobs:
       - name: Emulator, tests, screenshot
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api-level }}
           target: google_apis
           arch: x86_64
           profile: pixel_6
@@ -58,6 +77,8 @@ jobs:
             set -e
             # Gradle uninstalls the APKs after the connected test run.
             adb install -r app/build/outputs/apk/debug/app-x86_64-debug.apk
+            adb shell pm grant ai.ocinfinity.mobile android.permission.POST_NOTIFICATIONS || true
+            adb shell appops set ai.ocinfinity.mobile MANAGE_EXTERNAL_STORAGE allow || true
             adb shell settings put global hide_error_dialogs 1
             adb shell am force-stop ai.ocinfinity.mobile
             adb shell am start -n ai.ocinfinity.mobile/.MainActivity
@@ -76,7 +97,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: device-evidence
+          name: device-evidence-${{ matrix.api-level }}
           path: |
             screenshots/**
             app/build/reports/androidTests/**
