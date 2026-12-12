@@ -8,6 +8,7 @@ The APK carries its own Node runtime (Termux's bionic build, repackaged as Andro
 
 - Sessions: list, search, create, rename, delete, live busy state
 - Chat: streaming replies, reasoning blocks, tool cards with input/output, cost per message
+- Agent loop: proven on the emulator with a mock provider - prompt, model streams a `shell` call, bash runs it, the result goes back to the model, the final answer lands, session idles `succeeded` (`AgentLoopTest`)
 - Permissions: allow once / always / reject, inline above the composer
 - Models and agents: browse and switch per session
 - Attachments: images downscaled and sent as data URLs (max 20 MB per the server rule)
@@ -66,9 +67,10 @@ Every build runs on GitHub Actions. Nothing compiles on your machine.
 - `android.yml` — unit tests, staged engine + runtime, debug and release APKs, APK
   content assertions; tag `app-*` publishes both splits.
 - `device.yml` - Pixel 6 emulator, Compose UI tests, `EngineBootTest` (the real
-  engine answers `/api/info`, lists sessions, creates one) and `ShippedToolsTest`
-  (bash, ripgrep and git execute on bionic); screenshots and logcat kept as
-  evidence.
+  engine answers `/api/info`, lists sessions, creates one), `ShippedToolsTest`
+  (bash, ripgrep and git execute on bionic) and `AgentLoopTest` (mock
+  OpenAI-compatible provider, a real `shell` tool round trip, a final answer);
+  screenshots and logcat kept as evidence.
 - `runtime.yml` — rebuilds the Node runtime from Termux packages; tag `runtime-*`
   publishes it.
 - `engine.yml` — builds the engine bundle from upstream, smoke-boots it, then
