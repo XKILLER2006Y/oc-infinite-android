@@ -67,21 +67,19 @@ fn note(ev: StatusEvent) {
 fn ensure_curl_shim(home: &Path) -> std::io::Result<()> {
     let bin = home.join("bin");
     std::fs::create_dir_all(&bin)?;
+    // The shim has to be a symlink, not a script: Android 10+ refuses to exec a
+    // file in the app's data directory, while the native library directory is
+    // exactly where it allows it. The engine runs `curl`, this binary notices
+    // the name it was called by, and answers the request itself.
     let me = std::env::current_exe()?;
-    let script = format!(
-        "#!/system/bin/sh\nexec '{}' --curl \"$@\"\n",
-        me.to_string_lossy()
-    );
     let path = bin.join("curl");
-    if std::fs::read_to_string(&path).ok().as_deref() != Some(script.as_str()) {
-        std::fs::write(&path, &script)?;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mut perms = std::fs::metadata(&path)?.permissions();
-        perms.set_mode(0o755);
-        std::fs::set_permissions(&path, perms)?;
+    let points_at_us = std::fs::read_link(&path)
+        .map(|target| target == me)
+        .unwrap_or(false);
+    if !points_at_us {
+        let _ = std::fs::remove_file(&path);
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&me, &path)?;
     }
     Ok(())
 }
@@ -407,8 +405,14 @@ fn wait_gate(url: &str, timeout: Duration) -> bool {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    if args.get(1).map(String::as_str) == Some("--curl") {
-        std::process::exit(curl_shim(&args[2..]));
+    let called_as_curl = args
+        .first()
+        .and_then(|a| a.rsplit('/').next())
+        .map(|name| name == "curl")
+        .unwrap_or(false);
+    if called_as_curl || args.get(1).map(String::as_str) == Some("--curl") {
+        let curl_args = if called_as_curl { &args[1..] } else { &args[2..] };
+        std::process::exit(curl_shim(curl_args));
     }
     if args.get(1).map(String::as_str) == Some("--version") {
         println!("oc-infinite {}", env!("CARGO_PKG_VERSION"));
