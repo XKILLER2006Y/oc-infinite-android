@@ -90,12 +90,16 @@ Every build runs on GitHub Actions. Nothing compiles on your machine.
 
 ## Honest limits
 
-`node-pty` is the one native addon that now has a bionic build: `engine.yml`
-reads the `nodejs-lts` version Termux ships, compiles `pty.cc` with the NDK for
-arm64 and x86_64, and places it at the asset path the CLI entry expects.
-`@parcel/watcher`, `photon` and `ffi-rs` still have no bionic builds, so they are
-stripped from the bundle and loaded lazily; the server, chat, sessions, tools and
-permissions work without them. The terminal interprets the VT stream the way
+`node-pty` is the one native addon that needs a bionic build, and it has one:
+`engine.yml` reads the `nodejs-lts` version Termux ships, compiles `pty.cc` with
+the NDK for arm64 and x86_64, and places it at the asset path the CLI entry
+expects. `@parcel/watcher` and `ffi-rs` have no bionic builds: file-level watches
+still use Node's `fs.watch`, so recursive directory watches - the config and
+skill hot-reload path - log "watcher backend not supported" and apply on the next
+engine restart; `ffi-rs` is stubbed and only the desktop app ever calls it.
+Photon is WASM and ships, so it needs no bionic build at all (earlier notes said
+otherwise). [`docs/NATIVE-ADDONS.md`](docs/NATIVE-ADDONS.md) has the per-module
+detail and the commands that prove what is in the published bundle. The terminal interprets the VT stream the way
 xterm does for everything a shell or TUI uses: cursor addressing, erase, scroll
 regions, insert/delete, alternate screen, SGR colour, DEC line drawing and wide
 characters. It is not a pixel-perfect emulator: sixel, kitty graphics, mouse
@@ -118,6 +122,8 @@ Enter `192.168.x.x:4096` and the password, or paste a pairing link from `opencod
 ## Docs
 
 - [`docs/PORT.md`](docs/PORT.md) - architecture, constraints and the roadmap.
+- [`docs/NATIVE-ADDONS.md`](docs/NATIVE-ADDONS.md) - which native modules compile
+  for bionic, which ship as WASM, and what each absence costs.
 - [`docs/UI.md`](docs/UI.md) - screens, states and design tokens.
 - [`docs/VERIFICATION.md`](docs/VERIFICATION.md) - every release's runs, artifacts
   and SHA-256, with a machine-checked list of cited runs.

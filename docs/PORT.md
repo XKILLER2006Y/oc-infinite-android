@@ -9,7 +9,7 @@ OpenCode Infinite is a Bun/TypeScript server with a Rust recovery engine. Neithe
 | CLI + server (`packages/cli`) | Bun single-file binary, or Node SEA | Bun targets glibc; Android is bionic. Node SEA for `linux-arm64` is also glibc. |
 | Web UI (`packages/app`) | bundled into the CLI | runs fine in a WebView, but the TUI needs a terminal |
 | Engine (`crates/infinite-core`) | Rust, native | cross-compiles for `aarch64-linux-android` with the NDK |
-| Native modules (`node-pty`, `@parcel/watcher`, sqlite, photon) | prebuilt | must be rebuilt for android-arm64 |
+| Native modules (`node-pty`, `@parcel/watcher`, `ffi-rs`, photon) | prebuilt, per platform | only `node-pty` has a bionic build; photon is WASM and ships; the other two are absent and degrade soft |
 
 So a port is not "wrap the Electron app". It is: get a Node runtime on the phone, get the engine and its native modules running on that runtime, and build a UI that is honest about the size of a phone.
 
@@ -121,8 +121,9 @@ Auth is HTTP Basic with username `opencode` and the server password as the passw
   insert, SGR including 256 and true colour, alternate screen, DEC graphics,
   wide cells, DSR/DA replies), and `TerminalFlowTest` proves it over the real
   socket: the engine clears the screen and paints `OC_VT_OK` on row 0.
-- `@parcel/watcher`, `photon` and `ffi-rs` still have no bionic builds and stay
-  lazy/absent.
+- `@parcel/watcher` and `ffi-rs` have no bionic builds and stay lazy/absent;
+  photon is WASM and ships. [`NATIVE-ADDONS.md`](NATIVE-ADDONS.md) has the
+  per-module detail.
 
 **Stage 4 — end state**
 - `infinite-core` as `libinfinite-core.so`, so proxy rotation runs on the phone.
@@ -133,9 +134,10 @@ Auth is HTTP Basic with username `opencode` and the server password as the passw
 
 ## Known limits today
 
-- `@parcel/watcher`, `photon` and `ffi-rs` have no bionic builds. Chat, sessions,
-  tools, permissions and the terminal work; features that need those addons fall
-  back or fail soft.
+- Recursive directory watching is the one real gap: `@parcel/watcher` has no
+  bionic build, so config/skill hot-reload does not fire on the phone; file-level
+  watches use `fs.watch`, and the engine applies changes on restart. `ffi-rs` is
+  desktop-only and stubbed. photon is WASM and ships.
 - The terminal is not a pixel-perfect VT: sixel/kitty graphics, mouse reporting
   and a few double-width edge cases are out of scope. Text, cursor addressing,
   colours, scroll regions, the alternate screen and full-screen TUIs work.
