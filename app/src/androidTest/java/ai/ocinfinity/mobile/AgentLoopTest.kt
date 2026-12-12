@@ -170,8 +170,11 @@ class AgentLoopTest {
                     .put("apiKey", "test-key"),
             )
             .put("models", JSONObject().put("mock-model", model))
+        // ConfigProvider.Info: `providers` at the root, `package` to pick the
+        // protocol adapter, `settings` for the provider package (baseURL/apiKey).
         return JSONObject()
-            .put("provider", JSONObject().put("mock", mock))
+            .put("providers", JSONObject().put("mock", mock))
+            .put("model", "mock/mock-model")
             .toString(2)
     }
 
