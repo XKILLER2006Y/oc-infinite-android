@@ -1,11 +1,68 @@
 # Verification
 
-<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 48968513205 48968811816 48969095898 48969496405 48969824048 48970719041 48970719202 -->
+<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 48968513205 48968811816 48969095898 48969496405 48969824048 48970719041 48970719202 48972736585 48973065051 48974242442 48974242470 48974399068 48974398956 -->
 
 Every claim on this page names a run. `.github/scripts/check-evidence.sh` reads
 the marker above and asks GitHub for each run's conclusion, so a note cannot cite
 a run that failed or never happened. Historical failures stay in prose, where
 they belong: a red run and the fix it forced are part of the record.
+
+## 1.7.1 — credentials, a bounded log, a real signature
+
+Three things were still open after 1.7.0: the engine handed its own credentials
+to commands the model ran, the log could grow while the engine ran, and every CI
+run generated a fresh debug keystore so an update needed an uninstall.
+
+| Run | Commit / tag | Result |
+|---|---|---|
+| [48973065051](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48973065051) | `engine-v0.3.0` | success — the patched engine built, booted and published |
+| [48972736585](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48972736585) | `3198eac` | success — the release APK reports `CN=OC Infinite` |
+| [48973503152](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48973503152) | `09252bc` | **failure** — device: two test flakes on API 34, not product defects |
+| [48974242442](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48974242442) | `f4ca6fb` | success — the two flakes fixed |
+| [48974242470](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48974242470) | `f4ca6fb` | success — device matrix, both APIs |
+| [48974399068](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48974399068) | `496ef1c` | success — the credential test compiles and the APK is signed |
+| [48974398956](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48974398956) | `496ef1c` | success — **23 tests per API, 0 failures, 1 skip**, including the credential test |
+
+### The engine no longer hands out its credentials
+
+`Shell.create` spread `process.env` into every bash the model ran, so a prompt
+injection in a repository only needed `printenv`. The engine build now patches
+that to a name-based denylist — `*_KEY`, `*_TOKEN`, `*_SECRET`, `*_PASSWORD`,
+`*_PASSWD`, `*_CREDENTIAL` and `OPENCODE_PASSWORD` — and fails if upstream moves
+the code, so an unpatched engine cannot ship quietly.
+
+The interactive terminal is a separate node-pty path, so a person typing still
+has their own environment.
+
+Proven twice: the engine workflow greps the regex out of the built bundle, and
+`AgentLoopTest.shellToolDoesNotInheritTheEnginesCredentials` plants a sentinel
+provider key, asks the mock model to run `env` through the shell tool, and
+asserts that neither the sentinel nor the engine's local password appears while
+`PATH` does (8.9 s on API 34, 13.1 s on API 36).
+
+### The log is bounded while the engine runs
+
+Rotation at start existed; nothing capped the file in between. A pump thread now
+drains stdout and trims to the last 1 MB at a line boundary once the file passes
+2 MB, reopening the stream after truncation so the next write does not land at a
+stale offset. `EngineLogTest` covers the cut.
+
+### The release is signed with a project key
+
+A 4096-bit key held in repository secrets, decoded before `assembleRelease`, and
+`apksigner` fails the build unless the certificate says `CN=OC Infinite`. The
+release page appends the signature the run actually produced. Installing 1.7.1
+over 1.7.0 needs one uninstall, because 1.7.0 was debug-signed.
+
+### Two test flakes, both fixed here
+
+- `ConnectScreenTest` asserted during the activity's loading frame:
+  `waitForIdle` returns before the hero exists. Each test now waits for the
+  screen (20 s) instead of for idleness.
+- `MessageCopyTest` read the system clipboard back. From Android 10 that returns
+  null to a window that is not focused, so API 36 passed and API 34 failed on the
+  same code. It now injects a fake clipboard and checks the text the app hands
+  over.
 
 ## 1.7.0 — branch `fix/audit-r1`
 
