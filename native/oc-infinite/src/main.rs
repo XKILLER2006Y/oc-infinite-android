@@ -1,0 +1,481 @@
+//! The phone's copy of the Infinite route engine.
+//!
+//! `infinite-core` is the same crate the desktop app links: it owns the modes,
+//! the userspace WARP tunnel, the free-limit watcher and the resume logic. This
+//! binary gives that engine a process on Android and a loopback control API for
+//! the app, so rotation does not need a PC, Termux or a second Node process.
+//!
+//! It also installs a `curl` shim. `infinite-core` checks the exit IP by running
+//! `curl`; Android has no curl, so the shim forwards those few calls back into
+//! this binary and answers them with reqwest.
+
+use std::io::Read;
+use std::net::{TcpStream, ToSocketAddrs};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use infinite_core::engine::{
+    self, StatusEvent, auto_connect, cancel_rotation, cut_to_none, force_unlock, get_mode,
+    get_options, known_ip, lock_holder, new_ip, prepare_mode, proxy_env, set_auto_route,
+    set_options, set_sidecar, shutdown_children, switch_mode, unlock_epoch, lock,
+};
+use infinite_core::host::{self, HostPaths};
+use infinite_core::watch;
+use serde_json::{json, Value};
+
+const DEFAULT_PORT: u16 = 18121;
+
+// ---------------- live status ----------------
+
+#[derive(Default)]
+struct Live {
+    message: String,
+    ip: Option<String>,
+    rotating: bool,
+    recovering: bool,
+    at: u64,
+}
+
+fn live() -> &'static Mutex<Live> {
+    static LIVE: OnceLock<Mutex<Live>> = OnceLock::new();
+    LIVE.get_or_init(|| Mutex::new(Live::default()))
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn note(ev: &StatusEvent) {
+    let mut l = live().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if !ev.message.is_empty() {
+        l.message = ev.message.clone();
+    }
+    if ev.ip.is_some() {
+        l.ip = ev.ip.clone();
+    }
+    l.rotating = ev.rotating;
+    l.recovering = ev.recovering.unwrap_or(false);
+    l.at = now_ms();
+}
+
+// ---------------- files the app also reads ----------------
+
+fn ensure_curl_shim(home: &Path) -> std::io::Result<()> {
+    let bin = home.join("bin");
+    std::fs::create_dir_all(&bin)?;
+    let me = std::env::current_exe()?;
+    let script = format!(
+        "#!/system/bin/sh\nexec '{}' --curl \"$@\"\n",
+        me.to_string_lossy()
+    );
+    let path = bin.join("curl");
+    if std::fs::read_to_string(&path).ok().as_deref() != Some(script.as_str()) {
+        std::fs::write(&path, &script)?;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = std::fs::metadata(&path)?.permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&path, perms)?;
+    }
+    Ok(())
+}
+
+/// A wireproxy left behind by a daemon that was killed holds the tunnel port and
+/// the next start cannot bind. Android has no `lsof`, so find it in /proc.
+fn kill_orphan_wireproxy() {
+    let self_pid = std::process::id();
+    let Ok(entries) = std::fs::read_dir("/proc") else { return };
+    for entry in entries.flatten() {
+        let Some(pid) = entry.file_name().to_string_lossy().parse::<u32>().ok() else {
+            continue;
+        };
+        if pid == self_pid {
+            continue;
+        }
+        let Ok(raw) = std::fs::read(format!("/proc/{pid}/cmdline")) else { continue };
+        let cmd = String::from_utf8_lossy(&raw);
+        if cmd.contains("wireproxy") {
+            let _ = std::process::Command::new("kill")
+                .args(["-9", &pid.to_string()])
+                .output();
+        }
+    }
+}
+
+// ---------------- curl shim ----------------
+
+/// Answers the calls `infinite-core` makes with `curl -s -m N [-x proxy] URL`.
+fn curl_shim(args: &[String]) -> i32 {
+    let mut timeout = 20u64;
+    let mut proxy: Option<String> = None;
+    let mut url: Option<String> = None;
+    let mut i = 0;
+    while i < args.len() {
+        let a = &args[i];
+        match a.as_str() {
+            "-s" | "-f" | "-L" | "-k" | "--silent" | "--fail" | "--location" => {}
+            "-m" | "--max-time" => {
+                i += 1;
+                if let Some(v) = args.get(i).and_then(|s| s.parse::<u64>().ok()) {
+                    timeout = v.max(1);
+                }
+            }
+            "-x" | "--proxy" => {
+                i += 1;
+                proxy = args.get(i).cloned();
+            }
+            _ if a.starts_with("-m") && a.len() > 2 => {
+                if let Ok(v) = a[2..].parse::<u64>() {
+                    timeout = v.max(1);
+                }
+            }
+            _ if a.starts_with("-x") && a.len() > 2 => {
+                proxy = Some(a[2..].to_string());
+            }
+            _ if a.starts_with('-') => {}
+            _ => url = Some(a.clone()),
+        }
+        i += 1;
+    }
+    let Some(url) = url else { return 2 };
+    let mut builder = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(timeout))
+        .connect_timeout(Duration::from_secs(timeout.min(10)))
+        .user_agent("oc-infinite-curl/0.1");
+    builder = match proxy {
+        Some(p) => match reqwest::Proxy::all(&p) {
+            Ok(proxy) => builder.proxy(proxy),
+            Err(_) => return 7,
+        },
+        None => builder.no_proxy(),
+    };
+    let Ok(client) = builder.build() else { return 7 };
+    match client.get(&url).send() {
+        Ok(res) => {
+            if let Ok(text) = res.text() {
+                print!("{text}");
+            }
+            0
+        }
+        Err(_) => 7,
+    }
+}
+
+// ---------------- control API ----------------
+
+#[derive(Clone)]
+struct Ctx {
+    token: String,
+    engine_port: u16,
+    gate: String,
+    started: u64,
+}
+
+fn authorized(req: &tiny_http::Request, ctx: &Ctx) -> bool {
+    if ctx.token.is_empty() {
+        return true;
+    }
+    let want = format!("Bearer {}", ctx.token);
+    req.headers()
+        .iter()
+        .find(|h| h.field.equiv("Authorization"))
+        .map(|h| h.value.as_str().trim() == want)
+        .unwrap_or(false)
+}
+
+fn send(req: tiny_http::Request, code: u16, body: Value) {
+    let text = serde_json::to_string(&body).unwrap_or_else(|_| "{}".into());
+    let response = tiny_http::Response::from_string(text)
+        .with_status_code(tiny_http::StatusCode(code))
+        .with_header(
+            tiny_http::Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..])
+                .expect("static header"),
+        );
+    let _ = req.respond(response);
+}
+
+fn read_body(req: &mut tiny_http::Request) -> Value {
+    let mut text = String::new();
+    let _ = req.as_reader().take(65_536).read_to_string(&mut text);
+    if text.trim().is_empty() {
+        return Value::Null;
+    }
+    serde_json::from_str(&text).unwrap_or(Value::Null)
+}
+
+fn engine_reachable(port: u16) -> bool {
+    let addr = format!("127.0.0.1:{port}");
+    let Ok(mut addrs) = addr.to_socket_addrs() else { return false };
+    addrs.any(|a| TcpStream::connect_timeout(&a, Duration::from_millis(400)).is_ok())
+}
+
+fn state_json(ctx: &Ctx) -> Value {
+    let mode = get_mode().unwrap_or(json!("NONE"));
+    let opts = get_options().unwrap_or_else(|_| json!({}));
+    let ip = known_ip().unwrap_or(Value::Null);
+    let l = live().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    json!({
+        "ok": true,
+        "version": env!("CARGO_PKG_VERSION"),
+        "uptimeMs": now_ms().saturating_sub(ctx.started),
+        "mode": mode,
+        "ip": ip,
+        "auto": opts["auto"].as_bool().unwrap_or(true),
+        "autoRoute": opts["autoRoute"].as_bool().unwrap_or(false),
+        "warpEngine": opts["warpEngine"].clone(),
+        "attempts": opts["attempts"].clone(),
+        "rotateForever": opts["rotateForever"].as_bool().unwrap_or(false),
+        "rotating": engine::is_rotating(),
+        "recovering": engine::is_recovering(),
+        "lockedBy": lock_holder(None).unwrap_or(json!("")),
+        "note": l.message,
+        "eventIp": l.ip,
+        "eventAt": l.at,
+        "engine": engine_reachable(ctx.engine_port),
+        "warp": infinite_core::warp_direct::available().unwrap_or_else(|_| json!({ "ok": false })),
+        "gate": ctx.gate,
+    })
+}
+
+fn action_budget(forever_key: &str) -> Duration {
+    let forever = get_options()
+        .ok()
+        .and_then(|o| o[forever_key].as_bool())
+        .unwrap_or(false);
+    if forever {
+        Duration::from_secs(24 * 60 * 60)
+    } else {
+        Duration::from_secs(240)
+    }
+}
+
+fn blocked(message: &str) -> Value {
+    json!({ "ok": false, "busy": true, "message": message })
+}
+
+fn dispatch(mut req: tiny_http::Request, ctx: &Ctx) {
+    if !authorized(&req, ctx) {
+        return send(req, 401, json!({ "ok": false, "message": "unauthorized" }));
+    }
+    let method = req.method().as_str().to_string();
+    let path = req.url().split('?').next().unwrap_or("").to_string();
+
+    match (method.as_str(), path.as_str()) {
+        ("GET", "/health") => send(
+            req,
+            200,
+            json!({ "ok": true, "version": env!("CARGO_PKG_VERSION"), "pid": std::process::id() }),
+        ),
+        ("GET", "/state") => {
+            let body = state_json(ctx);
+            send(req, 200, body)
+        }
+        ("POST", "/mode") => {
+            let body = read_body(&mut req);
+            let mode = body["mode"].as_str().unwrap_or("").trim().to_ascii_uppercase();
+            if mode.is_empty() {
+                return send(req, 400, json!({ "ok": false, "message": "mode is required" }));
+            }
+            if mode == "NONE" {
+                let result = watch::runtime().block_on(cut_to_none());
+                return match result {
+                    Ok(v) => send(req, 200, v),
+                    Err(e) => send(req, 200, json!({ "ok": false, "message": e })),
+                };
+            }
+            let by = format!("switching to {mode}");
+            let epoch = lock(Some(by.clone()), None).unwrap_or(Value::Null);
+            let Some(epoch) = epoch.as_f64() else {
+                return send(req, 200, blocked(&format!("another action is still running: {}", lock_holder(None).unwrap_or(json!("an action")))));
+            };
+            let budget = action_budget("rotateForever");
+            let result = watch::runtime().block_on(async {
+                tokio::time::timeout(budget, async {
+                    if mode == "AUTO" {
+                        return auto_connect().await;
+                    }
+                    let picked = switch_mode(mode.clone()).await?;
+                    if picked["ok"].as_bool() == Some(true) {
+                        let _ = set_auto_route(false);
+                    }
+                    Ok::<Value, String>(picked)
+                })
+                .await
+            });
+            let _ = unlock_epoch(epoch);
+            match result {
+                Ok(Ok(v)) => send(req, 200, v),
+                Ok(Err(e)) => send(req, 200, json!({ "ok": false, "message": e })),
+                Err(_) => send(req, 200, json!({ "ok": false, "message": "the switch took too long and was released" })),
+            }
+        }
+        ("POST", "/new-ip") => {
+            let epoch = lock(Some("getting a new IP".into()), None).unwrap_or(Value::Null);
+            let Some(epoch) = epoch.as_f64() else {
+                return send(req, 200, blocked("another action is still running"));
+            };
+            let budget = action_budget("rotateForever");
+            let result = watch::runtime().block_on(async {
+                tokio::time::timeout(budget, new_ip()).await
+            });
+            let _ = unlock_epoch(epoch);
+            match result {
+                Ok(Ok(v)) => send(req, 200, v),
+                Ok(Err(e)) => send(req, 200, json!({ "ok": false, "message": e })),
+                Err(_) => send(req, 200, json!({ "ok": false, "message": "the IP change took too long and was released" })),
+            }
+        }
+        ("POST", "/options") => {
+            let patch = read_body(&mut req);
+            let mut merged = get_options().unwrap_or_else(|_| json!({}));
+            if let (Some(dst), Some(src)) = (merged.as_object_mut(), patch.as_object()) {
+                for (k, v) in src {
+                    dst.insert(k.clone(), v.clone());
+                }
+            }
+            let result = watch::runtime().block_on(set_options(merged));
+            let state = state_json(ctx);
+            send(
+                req,
+                200,
+                json!({
+                    "ok": result.is_ok(),
+                    "message": result.err().unwrap_or_default(),
+                    "state": state,
+                }),
+            )
+        }
+        ("POST", "/stop") => {
+            cancel_rotation();
+            let holder = force_unlock(None).unwrap_or(json!(""));
+            let message = holder
+                .as_str()
+                .filter(|h| !h.is_empty())
+                .map(|h| format!("Stopped {h}."))
+                .unwrap_or_else(|| "Nothing was running.".into());
+            send(req, 200, json!({ "ok": true, "message": message }))
+        }
+        ("POST", "/shutdown") => {
+            let _ = shutdown_children();
+            let _ = watch::runtime().block_on(infinite_core::warp_direct::stop());
+            send(req, 200, json!({ "ok": true, "message": "stopping" }));
+            std::process::exit(0);
+        }
+        _ => send(req, 404, json!({ "ok": false, "message": "not found" })),
+    }
+}
+
+// ---------------- startup ----------------
+
+fn wait_gate(url: &str, timeout: Duration) -> bool {
+    let host_port = url
+        .trim_start_matches("http://")
+        .trim_start_matches("https://")
+        .trim_end_matches('/')
+        .to_string();
+    let deadline = std::time::Instant::now() + timeout;
+    while std::time::Instant::now() < deadline {
+        if let Ok(mut addrs) = host_port.to_socket_addrs() {
+            if addrs.any(|a| TcpStream::connect_timeout(&a, Duration::from_millis(200)).is_ok()) {
+                return true;
+            }
+        }
+        std::thread::sleep(Duration::from_millis(80));
+    }
+    false
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("--curl") {
+        std::process::exit(curl_shim(&args[2..]));
+    }
+    if args.get(1).map(String::as_str) == Some("--version") {
+        println!("oc-infinite {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
+
+    let home = PathBuf::from(std::env::var("OC_HOME").unwrap_or_else(|_| ".".into()));
+    let engine_port = std::env::var("OC_ENGINE_PORT")
+        .ok()
+        .and_then(|p| p.parse::<u16>().ok())
+        .unwrap_or(4096);
+    let engine_url = std::env::var("OC_ENGINE_URL")
+        .unwrap_or_else(|_| format!("http://127.0.0.1:{engine_port}"));
+    let engine_token = std::env::var("OC_ENGINE_TOKEN").unwrap_or_default();
+    let token = std::env::var("OC_INFINITE_TOKEN").unwrap_or_default();
+    let port = std::env::var("OC_INFINITE_PORT")
+        .ok()
+        .and_then(|p| p.parse::<u16>().ok())
+        .unwrap_or(DEFAULT_PORT);
+
+    let paths = HostPaths {
+        user_data_dir: Some(home.join(".config").join("OpenCode")),
+        data_dir: Some(home.join(".local").join("share").join("OpenCode")),
+        state_dir: Some(home.join(".local").join("state").join("opencode-infinite")),
+        config_dir: Some(home.join(".config")),
+        resources_dir: Some(home.clone()),
+        app_path: Some(home.clone()),
+    };
+    for dir in [
+        paths.user_data_dir.as_ref(),
+        paths.data_dir.as_ref(),
+        paths.state_dir.as_ref(),
+        Some(&home),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    host::set_host_paths(paths);
+    let _ = ensure_curl_shim(&home);
+    kill_orphan_wireproxy();
+    let _ = set_sidecar(Some(engine_url.clone()), Some(engine_token.clone()));
+
+    // The gate must answer before the engine starts, or the first request fails
+    // with ECONNREFUSED instead of waiting for the tunnel.
+    let gate = proxy_env()
+        .ok()
+        .and_then(|v| v["HTTP_PROXY"].as_str().map(ToOwned::to_owned))
+        .unwrap_or_else(|| "http://127.0.0.1:18120".into());
+    let gate_up = wait_gate(&gate, Duration::from_secs(5));
+
+    let url_for_watch = engine_url.clone();
+    let pass_for_watch = engine_token.clone();
+    let sidecar: Arc<dyn Fn() -> Option<(String, Option<String>)> + Send + Sync> =
+        Arc::new(move || Some((url_for_watch.clone(), Some(pass_for_watch.clone()))));
+    let restart: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+    let update: Arc<dyn Fn(StatusEvent) + Send + Sync> = Arc::new(note);
+    watch::start_background_watch(sidecar, restart, update);
+
+    // Connecting the saved mode takes seconds; the API answers meanwhile.
+    watch::runtime().spawn(async move {
+        let _ = prepare_mode().await;
+    });
+
+    let ctx = Ctx {
+        token,
+        engine_port,
+        gate,
+        started: now_ms(),
+    };
+    println!(
+        "oc-infinite {} ready on 127.0.0.1:{port} (engine {engine_url}, gate up: {gate_up})",
+        env!("CARGO_PKG_VERSION")
+    );
+    let Ok(server) = tiny_http::Server::http(("127.0.0.1", port)) else {
+        eprintln!("oc-infinite could not bind 127.0.0.1:{port}");
+        std::process::exit(1);
+    };
+    for request in server.incoming_requests() {
+        let ctx = ctx.clone();
+        std::thread::spawn(move || dispatch(request, &ctx));
+    }
+}

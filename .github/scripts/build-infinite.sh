@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# Builds the two Android binaries that give the phone its own route engine:
+#
+#   oc-infinite   the infinite-core daemon (the same crate the desktop links)
+#   wireproxy     the userspace WireGuard tunnel WARP needs
+#
+# Both are APK native libraries (see docs/INFINITE.md): Android only lets an app
+# exec a binary that shipped in its nativeLibraryDir, so the app packages them as
+# liboc_infinite_exec.so and libwireproxy_exec.so.
+#
+# usage: build-infinite.sh <aarch64|x86_64> <out-dir>
+# Env:   ANDROID_NDK_LATEST_HOME (or ANDROID_NDK_HOME / ANDROID_HOME/ndk/*)
+#        INFINITE_REF (git ref of the upstream engine; default below)
+
+set -euo pipefail
+
+arch="${1:?arch is required}"
+out="${2:?out dir is required}"
+
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+upstream="${UPSTREAM_DIR:-$root/native/upstream}"
+wireproxy_src="${WIREPROXY_DIR:-$root/native/wireproxy-src}"
+infinite_ref="${INFINITE_REF:-main}"
+wireproxy_ref="${WIREPROXY_REF:-v1.1.3}"
+upstream_url="https://gitlab.com/jekooo/opencode-infinite.git"
+wireproxy_url="https://github.com/windtf/wireproxy.git"
+
+case "$arch" in
+  aarch64)
+    target="aarch64-linux-android"
+    goarch="arm64"
+    clang="aarch64-linux-android26-clang"
+    machine="AArch64"
+    env_suffix="aarch64_linux_android"
+    ;;
+  x86_64)
+    target="x86_64-linux-android"
+    goarch="amd64"
+    clang="x86_64-linux-android26-clang"
+    machine="X86-64"
+    env_suffix="x86_64_linux_android"
+    ;;
+  *)
+    echo "unknown arch: $arch" >&2
+    exit 2
+    ;;
+esac
+
+ndk="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}}"
+if [ -z "$ndk" ] || [ ! -d "$ndk" ]; then
+  ndk="$(ls -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/ndk/* 2>/dev/null | sort -V | tail -1 || true)"
+fi
+[ -n "$ndk" ] && [ -d "$ndk" ] || { echo "Android NDK not found" >&2; exit 2; }
+toolchain="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+[ -x "$toolchain/$clang" ] || { echo "missing NDK clang: $toolchain/$clang" >&2; exit 2; }
+
+if [ ! -d "$upstream/crates/infinite-core" ]; then
+  rm -rf "$upstream"
+  mkdir -p "$(dirname "$upstream")"
+  git clone --quiet --depth 1 --branch "$infinite_ref" "$upstream_url" "$upstream"
+fi
+echo "infinite-core at $(git -C "$upstream" rev-parse HEAD) ($infinite_ref)"
+python3 "$root/.github/scripts/patch-android-warp.py" "$upstream"
+
+if [ ! -d "$wireproxy_src/cmd/wireproxy" ]; then
+  rm -rf "$wireproxy_src"
+  git clone --quiet --depth 1 --branch "$wireproxy_ref" "$wireproxy_url" "$wireproxy_src"
+fi
+
+echo "=== oc-infinite ($target) ==="
+export CARGO_TARGET_DIR="$root/native/target"
+upper="$(echo "$target" | tr 'a-z-' 'A-Z_')"
+export "CARGO_TARGET_${upper}_LINKER=$toolchain/$clang"
+export "CC_${env_suffix}=$toolchain/$clang"
+export "CXX_${env_suffix}=$toolchain/${clang}++"
+export "AR_${env_suffix}=$toolchain/llvm-ar"
+export "CFLAGS_${env_suffix}=--sysroot=$ndk/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+
+cargo build --release --manifest-path "$root/native/oc-infinite/Cargo.toml" --target "$target"
+
+built="$CARGO_TARGET_DIR/$target/release/oc-infinite"
+[ -f "$built" ] || { echo "daemon did not build" >&2; exit 1; }
+
+echo "=== wireproxy (linux/$goarch) ==="
+(
+  cd "$wireproxy_src"
+  CGO_ENABLED=0 GOOS=linux GOARCH="$goarch" \
+    go build -trimpath -ldflags "-s -w -buildid=" -o "$CARGO_TARGET_DIR/wireproxy-$arch" ./cmd/wireproxy
+)
+
+stage="$(mktemp -d)"
+trap 'rm -rf "$stage"' EXIT
+cp "$built" "$stage/liboc_infinite_exec.so"
+cp "$CARGO_TARGET_DIR/wireproxy-$arch" "$stage/libwireproxy_exec.so"
+"$toolchain/llvm-strip" --strip-unneeded "$stage/liboc_infinite_exec.so"
+
+echo "=== checks ==="
+"$toolchain/llvm-readelf" -h "$stage/liboc_infinite_exec.so" | grep -q "$machine" \
+  || { echo "daemon is not $machine"; exit 1; }
+"$toolchain/llvm-readelf" -h "$stage/libwireproxy_exec.so" | grep -q "$machine" \
+  || { echo "wireproxy is not $machine"; exit 1; }
+
+needed="$("$toolchain/llvm-readelf" -d "$stage/liboc_infinite_exec.so" | awk '/NEEDED/{print $NF}' | tr -d '[]')"
+echo "daemon NEEDED: $needed"
+for lib in $needed; do
+  case "$lib" in
+    libc.so|libdl.so|libm.so|liblog.so|libandroid.so|libunwind.so|libc++_shared.so) ;;
+    *) echo "unexpected dependency: $lib" >&2; exit 1 ;;
+  esac
+done
+
+mkdir -p "$out"
+tar -czf "$out/oc-infinite-android-$arch.tar.gz" -C "$stage" .
+ls -lh "$out/oc-infinite-android-$arch.tar.gz"
+tar -tzf "$out/oc-infinite-android-$arch.tar.gz"

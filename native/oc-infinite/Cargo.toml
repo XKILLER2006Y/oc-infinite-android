@@ -1,0 +1,18 @@
+[package]
+name = "oc-infinite"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "On-device route rotation for OC Infinite: infinite-core behind a loopback control API."
+
+[[bin]]
+name = "oc-infinite"
+path = "src/main.rs"
+
+[dependencies]
+infinite-core = { path = "../upstream/crates/infinite-core" }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tiny_http = "0.12"
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "time", "sync"] }

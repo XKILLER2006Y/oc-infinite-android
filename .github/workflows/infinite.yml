@@ -1,0 +1,82 @@
+name: infinite
+
+# Builds the phone's own route engine: infinite-core (the crate the desktop app
+# links) as an Android daemon, plus the userspace WireGuard tunnel WARP needs.
+# The app packages both as native libraries; nothing here runs on a PC at
+# runtime. See docs/INFINITE.md.
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "infinite-*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64-v8a
+            arch: aarch64
+          - abi: x86_64
+            arch: x86_64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - name: Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "stable"
+
+      - name: Build daemon and tunnel
+        run: bash .github/scripts/build-infinite.sh "${{ matrix.arch }}" out
+
+      - name: Digests
+        run: sha256sum out/oc-infinite-android-${{ matrix.arch }}.tar.gz | tee out/SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oc-infinite-${{ matrix.abi }}
+          path: |
+            out/oc-infinite-android-${{ matrix.arch }}.tar.gz
+            out/SHA256SUMS
+          if-no-files-found: error
+
+      - name: Publish release asset
+        if: startsWith(github.ref, 'refs/tags/infinite-')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          asset="out/oc-infinite-android-${{ matrix.arch }}.tar.gz"
+          for attempt in 1 2 3 4 5; do
+            if gh release view "$tag" >/dev/null 2>&1; then
+              gh release upload "$tag" "$asset" --clobber && break
+            else
+              gh release create "$tag" "$asset" \
+                --latest=false \
+                --title "Route engine $tag" \
+                --notes "infinite-core and wireproxy for Android (${{ matrix.abi }}): the phone rotates routes and resets the free limit without a PC." && break
+            fi
+            sleep $((attempt * 5))
+          done
+
+      - name: Upload build reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-reports-${{ matrix.abi }}
+          path: out
+          if-no-files-found: ignore
