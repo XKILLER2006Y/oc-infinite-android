@@ -115,10 +115,29 @@ fun ChatScreen(vm: AppViewModel) {
     }
 
     val followTail by remember { derivedStateOf { !listState.canScrollForward } }
+    var anchorIndex by remember { mutableStateOf(0) }
+    var anchorOffset by remember { mutableStateOf(0) }
 
     LaunchedEffect(ui.messages.size, ui.messages.lastOrNull()?.parts?.size, ui.busy) {
         if (ui.messages.isNotEmpty() && followTail) {
             listState.animateScrollToItem(ui.messages.lastIndex)
+        }
+    }
+
+    // At the top of a long transcript, pull the previous page. The anchor is
+    // captured before the request so the list does not jump when history is
+    // prepended.
+    LaunchedEffect(listState.canScrollBackward, ui.hasOlder, ui.loadingOlder, ui.messages.size) {
+        if (ui.hasOlder && !ui.loadingOlder && ui.messages.isNotEmpty() && !listState.canScrollBackward) {
+            anchorIndex = listState.firstVisibleItemIndex
+            anchorOffset = listState.firstVisibleItemScrollOffset
+            vm.loadOlder()
+        }
+    }
+
+    LaunchedEffect(ui.prependGeneration) {
+        if (ui.prependGeneration > 0 && ui.prepended > 0) {
+            runCatching { listState.scrollToItem(anchorIndex + ui.prepended, anchorOffset) }
         }
     }
 
@@ -197,6 +216,7 @@ fun ChatScreen(vm: AppViewModel) {
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     if (ui.chatLoading) item { LoadingRow("loading conversation") }
+                    if (ui.loadingOlder) item(key = "older-loading") { LoadingRow("loading older messages") }
                     items(ui.messages, key = { it.id }) { message ->
                         MessageItem(
                             message = message,

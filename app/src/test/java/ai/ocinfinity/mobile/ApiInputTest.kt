@@ -62,6 +62,38 @@ class ApiInputTest {
     }
 
     @Test
+    fun `cursor page drops order because the cursor carries it`() {
+        assertEquals("limit=200&cursor=abc123", Api.messagesQuery(200, "abc123"))
+        assertEquals("limit=50&cursor=a%2Bb%3D", Api.messagesQuery(50, "a+b="))
+        // A blank cursor is the first page.
+        assertEquals("limit=75&order=desc", Api.messagesQuery(75, "  "))
+    }
+
+    @Test
+    fun `merging a poll keeps the older prefix and swaps the tail`() {
+        val a = message("a", 1)
+        val b = message("b", 2)
+        val c = message("c", 3)
+        val d = message("d", 4)
+        assertEquals(listOf(a, b, c, d), Api.mergeOlder(listOf(a, b, c), listOf(c, d)))
+        assertEquals(listOf(c, d), Api.mergeOlder(emptyList(), listOf(c, d)))
+        assertEquals(listOf(a, b, c, d), Api.mergeOlder(listOf(a, b), listOf(c, d)))
+        assertEquals(listOf(c, d), Api.mergeOlder(listOf(c, d), emptyList()))
+    }
+
+    private fun message(id: String, created: Long) = ChatMessage(
+        id = id,
+        role = Role.User,
+        text = id,
+        files = emptyList(),
+        parts = emptyList(),
+        created = created,
+        completed = true,
+        error = null,
+        cost = 0.0,
+    )
+
+    @Test
     fun `session query hides archived sessions and keeps search`() {
         assertEquals("limit=80&order=desc&archived=false", Api.sessionsQuery(80, null))
         assertEquals("limit=200&order=desc&archived=false", Api.sessionsQuery(500, ""))

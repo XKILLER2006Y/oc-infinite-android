@@ -32,6 +32,11 @@ data class UiState(
     val messages: List<ChatMessage> = emptyList(),
     val chatLoading: Boolean = false,
     val chatError: String? = null,
+    val olderCursor: String? = null,
+    val hasOlder: Boolean = false,
+    val loadingOlder: Boolean = false,
+    val prependGeneration: Int = 0,
+    val prepended: Int = 0,
     val sending: Boolean = false,
     val busy: Boolean = false,
     val permissions: List<PermissionRequest> = emptyList(),
@@ -64,6 +69,8 @@ data class UiState(
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs: Prefs = (app as OcApp).prefs
     private val engine = EngineManager(app)
+    private val notifier by lazy { SessionNotifier(app) }
+    private var pendingSessionID: String? = null
     private var api: Api? = null
     private var eventsCall: Call? = null
     private var streamGeneration = 0
@@ -338,6 +345,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 refreshSessions()
                 loadCatalog()
                 startPolling()
+                openPendingSession()
             } catch (e: Exception) {
                 ui = ui.copy(
                     connecting = false,
@@ -506,6 +514,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- chat ----
 
     fun openSession(session: SessionInfo) {
+        AppForeground.sessionID = session.id
         ui = ui.copy(
             session = session,
             screen = Screen.Chat,
@@ -514,16 +523,48 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             chatError = null,
             permissions = emptyList(),
             busy = session.busy,
+            olderCursor = null,
+            hasOlder = false,
+            loadingOlder = false,
+            prependGeneration = 0,
+            prepended = 0,
             generation = ui.generation + 1,
         )
+        notifier.cancelReply(session.id)
         refreshChat()
         loadPermissions()
         loadCatalog()
     }
 
     fun closeSession() {
-        ui = ui.copy(session = null, screen = Screen.Sessions, messages = emptyList(), permissions = emptyList())
+        AppForeground.sessionID = null
+        ui = ui.copy(
+            session = null,
+            screen = Screen.Sessions,
+            messages = emptyList(),
+            permissions = emptyList(),
+            olderCursor = null,
+            hasOlder = false,
+            loadingOlder = false,
+        )
         refreshSessions(showLoading = false)
+    }
+
+    /** A notification tapped while the app was cold: open that session once connected. */
+    fun requestOpenSession(sessionID: String) {
+        pendingSessionID = sessionID
+        openPendingSession()
+    }
+
+    private fun openPendingSession() {
+        val id = pendingSessionID ?: return
+        val api = api ?: return
+        if (ui.info == null) return
+        pendingSessionID = null
+        viewModelScope.launch {
+            val session = withContext(Dispatchers.IO) { runCatching { api.session(id) }.getOrNull() } ?: return@launch
+            openSession(session)
+        }
     }
 
     fun refreshChat() {
@@ -531,9 +572,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val session = ui.session ?: return
         viewModelScope.launch {
             try {
-                val messages = withContext(Dispatchers.IO) { api.messages(session.id) }
+                val page = withContext(Dispatchers.IO) { api.messagesPage(session.id) }
                 val fresh = withContext(Dispatchers.IO) { runCatching { api.session(session.id) }.getOrNull() }
                 val permissions = withContext(Dispatchers.IO) { api.permissions(session.id) }
+                // Older pages already on screen survive a poll: keep the loaded
+                // prefix and swap in the fresh tail.
+                val hadOlder = ui.hasOlder
+                val messages = if (hadOlder) Api.mergeOlder(ui.messages, page.messages) else page.messages
                 // The session record knows whether the agent runs; the message
                 // list alone cannot tell a running agent from an empty session.
                 val running = fresh?.busy
@@ -546,12 +591,40 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         permissions = permissions,
                         busy = running,
                         session = fresh ?: ui.session,
+                        olderCursor = if (hadOlder) ui.olderCursor else page.olderCursor,
+                        hasOlder = if (hadOlder) ui.hasOlder else page.olderCursor != null,
                     )
                 }
             } catch (e: Exception) {
                 if (ui.session?.id == session.id) {
                     ui = ui.copy(chatLoading = false, chatError = e.message ?: "Could not load the conversation")
                 }
+            }
+        }
+    }
+
+    /** Prepends one page of history; the UI keeps its scroll anchor. */
+    fun loadOlder() {
+        val api = api ?: return
+        val session = ui.session ?: return
+        val cursor = ui.olderCursor ?: return
+        if (ui.loadingOlder || !ui.hasOlder) return
+        ui = ui.copy(loadingOlder = true)
+        viewModelScope.launch {
+            try {
+                val page = withContext(Dispatchers.IO) { api.messagesPage(session.id, cursor = cursor) }
+                if (ui.session?.id != session.id) return@launch
+                ui = ui.copy(
+                    messages = page.messages + ui.messages,
+                    olderCursor = page.olderCursor,
+                    hasOlder = page.olderCursor != null,
+                    loadingOlder = false,
+                    prependGeneration = ui.prependGeneration + 1,
+                    prepended = page.messages.size,
+                )
+            } catch (e: Exception) {
+                if (ui.session?.id != session.id) return@launch
+                ui = ui.copy(loadingOlder = false, toast = e.message ?: "Could not load older messages")
             }
         }
     }
@@ -817,16 +890,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Keeps the surface honest after the app was backgrounded. */
     fun onResume() {
         foreground = true
+        AppForeground.enter(ui.session?.id)
         probeEngine(autoStart = true)
         if (ui.config == null) return
         if (!ui.streamConnected) startStream()
         startPolling()
         if (ui.screen == Screen.Chat) refreshChat() else refreshSessions(showLoading = false)
+        openPendingSession()
     }
 
     /** Nothing on screen means no stream and no polling; battery is not free. */
     fun onPause() {
         foreground = false
+        AppForeground.leave()
         stopStream()
         pollJob?.cancel()
         pollJob = null

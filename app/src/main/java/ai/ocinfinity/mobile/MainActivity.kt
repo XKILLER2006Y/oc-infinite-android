@@ -17,10 +17,12 @@ import ai.ocinfinity.mobile.ui.Root
 
 class MainActivity : ComponentActivity() {
     private var link by mutableStateOf<String?>(null)
+    private var openSession by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         link = intent?.dataString
+        openSession = intent?.getStringExtra(EXTRA_SESSION)
         enableEdgeToEdge()
         setContent {
             val vm: AppViewModel = viewModel()
@@ -36,6 +38,11 @@ class MainActivity : ComponentActivity() {
                     isAppearanceLightNavigationBars = !dark
                 }
             }
+            LaunchedEffect(openSession) {
+                val session = openSession ?: return@LaunchedEffect
+                openSession = null
+                vm.requestOpenSession(session)
+            }
             OcTheme(themeMode = ui.themeMode, accent = ui.accent, dynamic = ui.dynamic) {
                 Root(vm, link)
             }
@@ -46,5 +53,10 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         link = intent.dataString
+        intent.getStringExtra(EXTRA_SESSION)?.let { openSession = it }
+    }
+
+    companion object {
+        const val EXTRA_SESSION = "ai.ocinfinity.mobile.SESSION"
     }
 }

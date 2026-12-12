@@ -33,6 +33,7 @@ class EngineService : Service() {
     private val worker = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "oc-engine").apply { isDaemon = true }
     }
+    private val notifier by lazy { EngineNotifier(applicationContext) }
 
     private var watching = false
     private var backoffMs = 5_000L
@@ -74,6 +75,7 @@ class EngineService : Service() {
         if (intent?.action == ACTION_STOP) {
             watching = false
             handler.removeCallbacks(watchdog)
+            notifier.stop()
             worker.execute { EngineRuntime.stop() }
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -94,6 +96,7 @@ class EngineService : Service() {
     override fun onDestroy() {
         watching = false
         handler.removeCallbacks(watchdog)
+        notifier.stop()
         // The engine is this process's child, so a destroyed service leaves a
         // stray server; stop it explicitly. The queue keeps a pending start
         // ordered before the stop.
@@ -114,6 +117,7 @@ class EngineService : Service() {
                 if (result.isSuccess) {
                     backoffMs = 5_000L
                     statusText = "Running"
+                    notifier.start()
                 } else {
                     backoffMs = (backoffMs * 2).coerceAtMost(60_000L)
                     statusText = "Restarting after an error"

@@ -16,6 +16,13 @@ import java.util.concurrent.TimeUnit
 
 class ApiException(message: String, val code: Int = 0) : Exception(message)
 
+/** One page of the transcript plus the cursors the server handed back. */
+data class MessagePage(
+    val messages: List<ChatMessage>,
+    val olderCursor: String?,
+    val newerCursor: String?,
+)
+
 class Api(val config: ServerConfig) {
     val baseUrl: String = config.baseUrl.trimEnd('/')
 
@@ -76,13 +83,23 @@ class Api(val config: ServerConfig) {
 
     /**
      * The server pages newest first and caps `limit` at 200, so ask for the
-     * newest page and flip it into transcript order.
+     * newest page and flip it into transcript order. `cursor` walks backwards;
+     * the server refuses to combine a cursor with `order`, because the cursor
+     * carries the order it was issued with.
      */
-    fun messages(sessionID: String, limit: Int = 200): List<ChatMessage> {
-        val root = JSONObject(call("/api/session/$sessionID/message?${messagesQuery(limit)}"))
+    fun messagesPage(sessionID: String, limit: Int = 200, cursor: String? = null): MessagePage {
+        val root = JSONObject(call("/api/session/$sessionID/message?${messagesQuery(limit, cursor)}"))
         val newestFirst = root.arrOrNull("data")?.objects()?.mapNotNull { ChatMessage.fromJson(it) } ?: emptyList()
-        return newestFirst.asReversed()
+        val cursors = root.objOrNull("cursor")
+        return MessagePage(
+            messages = newestFirst.asReversed(),
+            olderCursor = cursors?.str("previous"),
+            newerCursor = cursors?.str("next"),
+        )
     }
+
+    fun messages(sessionID: String, limit: Int = 200): List<ChatMessage> =
+        messagesPage(sessionID, limit).messages
 
     fun prompt(sessionID: String, text: String, files: List<JSONObject> = emptyList()) {
         val body = JSONObject().put("text", text)
@@ -240,7 +257,27 @@ class Api(val config: ServerConfig) {
 
     companion object {
         /** `limit` above 200 is a 400 on the server; the transcript asks newest-first. */
-        fun messagesQuery(limit: Int): String = "limit=${limit.coerceIn(1, 200)}&order=desc"
+        fun messagesQuery(limit: Int, cursor: String? = null): String {
+            val pageLimit = limit.coerceIn(1, 200)
+            // "Do not combine with order": the cursor already carries it.
+            if (!cursor.isNullOrBlank()) {
+                return "limit=$pageLimit&cursor=${URLEncoder.encode(cursor, "UTF-8")}"
+            }
+            return "limit=$pageLimit&order=desc"
+        }
+
+        /** Keeps the older prefix already on screen and swaps in the newest page. */
+        fun mergeOlder(existing: List<ChatMessage>, newest: List<ChatMessage>): List<ChatMessage> {
+            if (existing.isEmpty() || newest.isEmpty()) return newest
+            val newestIds = HashSet<String>(newest.size)
+            newest.forEach { newestIds.add(it.id) }
+            val prefix = ArrayList<ChatMessage>()
+            for (message in existing) {
+                if (newestIds.contains(message.id)) break
+                prefix.add(message)
+            }
+            return if (prefix.isEmpty()) newest else prefix + newest
+        }
 
         fun sessionsQuery(limit: Int, search: String?): String {
             val query = StringBuilder("limit=${limit.coerceIn(1, 200)}&order=desc&archived=false")
