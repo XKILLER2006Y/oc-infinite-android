@@ -203,6 +203,13 @@ fn curl_fetch(args: &[String]) -> Result<CurlOut, i32> {
         }
         _ => {}
     }
+    // The exit contract is completed here, not in the shim: a test of
+    // `curl_fetch` is then a test of what `infinite-core` reads back.
+    let write_out = write_out.map(|format| {
+        format
+            .replace("%{http_code}", &status.to_string())
+            .replace("%{response_code}", &status.to_string())
+    });
     Ok(CurlOut { status, body, went_to_output, write_out })
 }
 
@@ -215,10 +222,7 @@ fn curl_fetch(args: &[String]) -> Result<CurlOut, i32> {
 fn curl_shim(args: &[String]) -> i32 {
     match curl_fetch(args) {
         Ok(out) => {
-            if let Some(format) = out.write_out {
-                let text = format
-                    .replace("%{http_code}", &out.status.to_string())
-                    .replace("%{response_code}", &out.status.to_string());
+            if let Some(text) = out.write_out {
                 print!("{text}");
             } else if !out.went_to_output {
                 print!("{}", out.body);
