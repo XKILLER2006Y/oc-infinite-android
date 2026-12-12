@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -384,18 +386,27 @@ fun CodeBlock(code: String, lang: String) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
             )
-            Text(
-                text = if (copied) "COPIED" else "COPY",
-                style = MaterialTheme.typography.labelSmall,
-                color = if (copied) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+            Box(
                 modifier = Modifier
+                    .heightIn(min = 44.dp)
+                    .widthIn(min = 44.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .clickable {
                         clipboard.setText(AnnotatedString(code))
                         copied = true
-                    }
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-            )
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = if (copied) "COPIED" else "COPY",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (copied) {
+                        MaterialTheme.colorScheme.secondary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
         }
         Text(
             text = shown,
@@ -416,6 +427,7 @@ fun CodeBlock(code: String, lang: String) {
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 44.dp)
                     .clickable { expanded = !expanded }
                     .padding(horizontal = 14.dp, vertical = 10.dp),
             )

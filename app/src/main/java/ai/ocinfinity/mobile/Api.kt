@@ -21,7 +21,23 @@ data class MessagePage(
     val messages: List<ChatMessage>,
     val olderCursor: String?,
     val newerCursor: String?,
-)
+) {
+    companion object {
+        fun fromJson(root: JSONObject): MessagePage {
+            val newestFirst = root.arrOrNull("data")?.objects()?.mapNotNull { ChatMessage.fromJson(it) }
+                ?: emptyList()
+            val cursors = root.objOrNull("cursor")
+            return MessagePage(
+                messages = newestFirst.asReversed(),
+                // Server cursors name the direction to walk. With the page
+                // issued newest-first, `next` continues toward older rows and
+                // `previous` toward newer ones.
+                olderCursor = cursors?.str("next"),
+                newerCursor = cursors?.str("previous"),
+            )
+        }
+    }
+}
 
 /** A PTY the engine is running for this workspace. */
 data class PtySession(
@@ -91,20 +107,11 @@ class Api(val config: ServerConfig) {
 
     /**
      * The server pages newest first and caps `limit` at 200, so ask for the
-     * newest page and flip it into transcript order. `cursor` walks backwards;
-     * the server refuses to combine a cursor with `order`, because the cursor
-     * carries the order it was issued with.
+     * newest page and flip it into transcript order. A cursor carries the
+     * order it was issued with, so it cannot be combined with `order`.
      */
-    fun messagesPage(sessionID: String, limit: Int = 200, cursor: String? = null): MessagePage {
-        val root = JSONObject(call("/api/session/$sessionID/message?${messagesQuery(limit, cursor)}"))
-        val newestFirst = root.arrOrNull("data")?.objects()?.mapNotNull { ChatMessage.fromJson(it) } ?: emptyList()
-        val cursors = root.objOrNull("cursor")
-        return MessagePage(
-            messages = newestFirst.asReversed(),
-            olderCursor = cursors?.str("previous"),
-            newerCursor = cursors?.str("next"),
-        )
-    }
+    fun messagesPage(sessionID: String, limit: Int = 200, cursor: String? = null): MessagePage =
+        MessagePage.fromJson(JSONObject(call("/api/session/$sessionID/message?${messagesQuery(limit, cursor)}")))
 
     fun messages(sessionID: String, limit: Int = 200): List<ChatMessage> =
         messagesPage(sessionID, limit).messages
@@ -322,7 +329,10 @@ class Api(val config: ServerConfig) {
         if (text.isBlank()) return "Server returned $code"
         return try {
             val obj = JSONObject(text)
-            obj.str("message") ?: obj.str("_tag") ?: obj.str("error") ?: "Server returned $code"
+            obj.str("message")?.takeIf { it.isNotBlank() }
+                ?: obj.str("_tag")?.takeIf { it.isNotBlank() }
+                ?: obj.str("error")?.takeIf { it.isNotBlank() }
+                ?: "Server returned $code"
         } catch (e: Exception) {
             text.take(300)
         }
@@ -409,7 +419,7 @@ class Api(val config: ServerConfig) {
 
         /** True for an address that can only reach this phone's own engine. */
         fun isLoopback(url: String): Boolean {
-            val authority = url.trim()
+            val authority = url.trim().lowercase()
                 .removePrefix("http://")
                 .removePrefix("https://")
                 .substringBefore('/')
@@ -418,7 +428,21 @@ class Api(val config: ServerConfig) {
             } else {
                 authority.substringBefore(':')
             }
-            return host == "127.0.0.1" || host == "localhost" || host == "::1"
+            if (host == "localhost") return true
+            // Do not accept "*.localhost": the resolver may not honour RFC 6761,
+            // and treating a DNS name as loopback would hand it the local token.
+            if (host == "::1" || host == "0:0:0:0:0:0:0:1" || host == "0::1") return true
+            // All of 127.0.0.0/8 is loopback, not only 127.0.0.1.
+            val parts = host.split('.')
+            if (parts.size != 4) return false
+            val octets = parts.map { it.toIntOrNull() ?: return false }
+            return octets.all { it in 0..255 } && octets[0] == 127
+        }
+
+        /** True when traffic would cross a network unencrypted. */
+        fun cleartextRisk(baseUrl: String): Boolean {
+            val normalized = normalizeBaseUrl(baseUrl)
+            return normalized.startsWith("http://") && !isLoopback(normalized)
         }
     }
 }

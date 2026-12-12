@@ -134,4 +134,27 @@ class ModelsTest {
         assertEquals(listOf("rm -rf build"), request.resources)
         assertEquals("tool", request.source)
     }
+
+    @Test
+    fun `copy text is the answer, not the reasoning or tools`() {
+        val message = ChatMessage.fromJson(
+            JSONObject(
+                """{ "id": "msg_copy", "type": "assistant", "content": [
+                    { "type": "reasoning", "text": "weighing options" },
+                    { "type": "text", "text": "first answer" },
+                    { "type": "tool", "tool": "bash", "state": { "status": "completed" } },
+                    { "type": "text", "text": "second answer" }
+                  ], "time": { "created": 10, "completed": 20 } }""",
+            ),
+        )
+        assertEquals("first answer\n\nsecond answer", message!!.copyText)
+    }
+
+    @Test
+    fun `copy text for a user message is the prompt`() {
+        val message = ChatMessage.fromJson(
+            JSONObject("""{ "id": "msg_user", "type": "user", "text": "fix the build" }"""),
+        )
+        assertEquals("fix the build", message!!.copyText)
+    }
 }

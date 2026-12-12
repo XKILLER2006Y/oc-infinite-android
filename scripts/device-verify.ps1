@@ -91,6 +91,14 @@ if (-not $testApk) { throw 'androidTest APK missing from the artifact. Run assem
 Write-Host "app:    $($appApk.Name) ($($appApk.Length) bytes)"
 Write-Host "tests:  $($testApk.Name) ($($testApk.Length) bytes)"
 
+# Evidence has to identify the bytes and the phone, not only the names.
+$appSha = (Get-FileHash $appApk.FullName -Algorithm SHA256).Hash.ToLower()
+$testSha = (Get-FileHash $testApk.FullName -Algorithm SHA256).Hash.ToLower()
+$commit = try { (git -C $root rev-parse HEAD 2>$null | Out-String).Trim() } catch { '' }
+if (-not $commit) { $commit = 'unknown' }
+$fingerprint = try { (& $script:adb @device shell getprop ro.build.fingerprint 2>&1 | Out-String).Trim() } catch { '' }
+if (-not $fingerprint) { $fingerprint = 'unknown' }
+
 $appInstall = & $script:adb @device install -r -t $appApk.FullName 2>&1 | Out-String
 if ($LASTEXITCODE -ne 0 -and $appInstall -match 'UPDATE_INCOMPATIBLE') {
     Write-Host 'release and debug signatures differ; uninstalling the existing package'
@@ -131,8 +139,10 @@ $evidence = Join-Path $evidenceDir "$stamp-physical.md"
     ''
     "- serial: ``$Serial``"
     "- android workflow run: [$RunId](https://github.com/$repo/actions/runs/$RunId)"
-    "- app APK: ``$($appApk.Name)`` $($appApk.Length) bytes"
-    "- test APK: ``$($testApk.Name)`` $($testApk.Length) bytes"
+    "- commit: ``$commit``"
+    "- app APK: ``$($appApk.Name)`` $($appApk.Length) bytes, sha256 ``$appSha``"
+    "- test APK: ``$($testApk.Name)`` $($testApk.Length) bytes, sha256 ``$testSha``"
+    "- device fingerprint: ``$fingerprint``"
     "- elapsed: $([int]$elapsed.TotalSeconds)s"
     ''
     '```'

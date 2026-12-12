@@ -83,6 +83,7 @@ import ai.ocinfinity.mobile.R
 import ai.ocinfinity.mobile.UiState
 import ai.ocinfinity.mobile.orEmpty
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -97,6 +98,14 @@ fun ChatScreen(vm: AppViewModel) {
     var input by remember { mutableStateOf("") }
     var attachments by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var confirmDelete by remember { mutableStateOf(false) }
+
+    // A failed send hands its text and attachments back instead of losing them.
+    LaunchedEffect(ui.draft) {
+        val draft = ui.draft ?: return@LaunchedEffect
+        input = if (input.isBlank()) draft.text else input + "\n" + draft.text
+        attachments = attachments + draft.files
+        vm.consumeDraft()
+    }
 
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
@@ -116,13 +125,27 @@ fun ChatScreen(vm: AppViewModel) {
         }
     }
 
-    val followTail by remember { derivedStateOf { !listState.canScrollForward } }
+    // Follow the tail only while the reader is at it. Reading canScrollForward
+    // inside the effect is wrong: new content itself makes the list scrollable,
+    // so the first streamed token would stop the follow for good.
+    var following by remember { mutableStateOf(true) }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
+            if (!scrolling) following = !listState.canScrollForward
+        }
+    }
+
+    // Headers are items too; follow and jump targets must include them.
+    val headerCount = (if (ui.chatLoading) 1 else 0) + (if (ui.loadingOlder) 1 else 0)
+    val tailLength = ui.messages.lastOrNull()?.copyText?.length ?: 0
+    val bottomIndex = headerCount + ui.messages.size + ui.pending.size + (if (ui.busy) 1 else 0)
+
     var anchorIndex by remember { mutableStateOf(0) }
     var anchorOffset by remember { mutableStateOf(0) }
 
-    LaunchedEffect(ui.messages.size, ui.messages.lastOrNull()?.parts?.size, ui.busy) {
-        if (ui.messages.isNotEmpty() && followTail) {
-            listState.animateScrollToItem(ui.messages.lastIndex)
+    LaunchedEffect(ui.messages.size, tailLength, ui.pending.size, ui.busy, headerCount) {
+        if (ui.messages.isNotEmpty() && following) {
+            listState.scrollToItem(bottomIndex)
         }
     }
 
@@ -190,7 +213,7 @@ fun ChatScreen(vm: AppViewModel) {
         }
 
         Box(modifier = Modifier.weight(1f)) {
-            if (ui.messages.isEmpty() && !ui.chatLoading) {
+            if (ui.messages.isEmpty() && ui.pending.isEmpty() && !ui.chatLoading) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -226,13 +249,16 @@ fun ChatScreen(vm: AppViewModel) {
                             streaming = ui.busy,
                         )
                     }
+                    items(ui.pending, key = { it.id }) { pending ->
+                        PendingItem(pending.text, pending.attachments)
+                    }
                     if (ui.busy) item { TypingRow() }
                     item { Spacer(Modifier.height(2.dp)) }
                 }
             }
 
             androidx.compose.animation.AnimatedVisibility(
-                visible = !followTail && ui.messages.isNotEmpty(),
+                visible = !following && ui.messages.isNotEmpty(),
                 enter = fadeIn() + scaleIn(initialScale = 0.9f),
                 exit = fadeOut() + scaleOut(targetScale = 0.9f),
                 modifier = Modifier
@@ -246,7 +272,8 @@ fun ChatScreen(vm: AppViewModel) {
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                         .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
                         .clickable {
-                            scope.launch { listState.animateScrollToItem(ui.messages.lastIndex) }
+                            following = true
+                            scope.launch { listState.animateScrollToItem(bottomIndex) }
                         },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -262,6 +289,7 @@ fun ChatScreen(vm: AppViewModel) {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     vm.replyPermission(permission, decision)
                 },
+                busy = ui.permissionBusy == permission.id,
                 modifier = Modifier.padding(bottom = 6.dp),
             )
         }
@@ -431,6 +459,34 @@ private fun TypingRow() {
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+@Composable
+private fun PendingItem(text: String, attachments: Int) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 340.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.End,
+        ) {
+            if (text.isNotBlank()) {
+                Text(text = text, style = MaterialTheme.typography.bodyMedium)
+            }
+            Text(
+                text = if (attachments > 0) {
+                    "sending · $attachments attachment${if (attachments == 1) "" else "s"}"
+                } else {
+                    "sending"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
     }
 }
 

@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +39,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,6 +51,7 @@ import ai.ocinfinity.mobile.Fmt
 import ai.ocinfinity.mobile.Part
 import ai.ocinfinity.mobile.PermissionRequest
 import ai.ocinfinity.mobile.Role
+import kotlinx.coroutines.delay
 
 @Composable
 fun MessageItem(
@@ -114,15 +118,21 @@ private fun UserMessage(message: ChatMessage, modifier: Modifier) {
                 }
             }
         }
-        if (message.created > 0L) {
-            Text(
-                text = Fmt.clock(message.created),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.outline,
-                modifier = Modifier.padding(top = 5.dp, end = 3.dp),
-                fontSize = 10.sp,
-                letterSpacing = 0.6.sp,
-            )
+        if (message.created > 0L || message.copyText.isNotBlank()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (message.copyText.isNotBlank()) CopyLabel(message.copyText)
+                if (message.created > 0L) {
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = Fmt.clock(message.created),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.outline,
+                        fontSize = 10.sp,
+                        letterSpacing = 0.6.sp,
+                        modifier = Modifier.padding(top = 5.dp, end = 3.dp),
+                    )
+                }
+            }
         }
     }
 }
@@ -178,15 +188,21 @@ private fun AssistantMessage(message: ChatMessage, streaming: Boolean, modifier:
             }
         }
 
-        if (message.completed && (message.cost > 0.0)) {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = Fmt.money(message.cost),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.outline,
-                fontSize = 10.sp,
-                letterSpacing = 0.5.sp,
-            )
+        if (message.completed && (message.cost > 0.0 || message.copyText.isNotBlank())) {
+            Spacer(Modifier.height(2.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (message.copyText.isNotBlank()) CopyLabel(message.copyText)
+                if (message.cost > 0.0) {
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = Fmt.money(message.cost),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.outline,
+                        fontSize = 10.sp,
+                        letterSpacing = 0.5.sp,
+                    )
+                }
+            }
         }
     }
 }
@@ -360,6 +376,7 @@ private fun ToolCard(tool: Part.Tool) {
 fun PermissionCard(
     permission: PermissionRequest,
     onReply: (String) -> Unit,
+    busy: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -440,11 +457,42 @@ fun PermissionCard(
         }
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            DecisionButton("Allow once", primary = true) { onReply("once") }
-            DecisionButton("Always") { onReply("always") }
+            DecisionButton("Allow once", primary = true, enabled = !busy) { onReply("once") }
+            DecisionButton("Always", enabled = !busy) { onReply("always") }
             Spacer(Modifier.weight(1f))
-            DecisionButton("Reject", danger = true) { onReply("reject") }
+            DecisionButton("Reject", danger = true, enabled = !busy) { onReply("reject") }
         }
+    }
+}
+
+@Composable
+private fun CopyLabel(text: String) {
+    val clipboard = LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1400)
+            copied = false
+        }
+    }
+    Box(
+        modifier = Modifier
+            .heightIn(min = 44.dp)
+            .widthIn(min = 44.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable {
+                clipboard.setText(AnnotatedString(text))
+                copied = true
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = if (copied) "COPIED" else "COPY TEXT",
+            style = MaterialTheme.typography.labelSmall,
+            color = if (copied) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 10.sp,
+            letterSpacing = 0.6.sp,
+        )
     }
 }
 
@@ -453,6 +501,7 @@ private fun DecisionButton(
     label: String,
     primary: Boolean = false,
     danger: Boolean = false,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     val background = when {
@@ -469,14 +518,14 @@ private fun DecisionButton(
         primary -> MaterialTheme.colorScheme.onPrimary
         danger -> MaterialTheme.colorScheme.error
         else -> MaterialTheme.colorScheme.onSurface
-    }
+    }.let { if (enabled) it else it.copy(alpha = 0.45f) }
     Box(
         modifier = Modifier
             .heightIn(min = 44.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(background)
             .border(border, RoundedCornerShape(12.dp))
-            .clickable { onClick() }
+            .clickable(enabled = enabled) { onClick() }
             .padding(horizontal = 14.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {

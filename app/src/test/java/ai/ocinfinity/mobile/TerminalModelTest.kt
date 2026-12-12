@@ -343,6 +343,38 @@ class TerminalModelTest {
         assertEquals(0, screen.historySize)
     }
 
+    @Test
+    fun `the alt screen never fills history while scrolling`() {
+        val screen = model(8, 2)
+        screen.feed("one\r\ntwo")
+        screen.feed("\u001b[?1049h")
+        repeat(6) { screen.feed("alt\r\n") }
+        assertEquals(0, screen.historySize)
+        screen.feed("\u001b[?1049l")
+        assertEquals(0, screen.historySize)
+    }
+
+    @Test
+    fun `erase scrollback keeps the visible screen`() {
+        val screen = model(8, 2)
+        screen.feed("a\r\nb\r\nc")
+        assertEquals(1, screen.historySize)
+        screen.feed("\u001b[3J")
+        assertEquals(0, screen.historySize)
+        assertEquals("b", screen.rowText(0))
+        assertEquals("c", screen.rowText(1))
+    }
+
+    @Test
+    fun `history is capped by cells at the widest grid`() {
+        val screen = model(TerminalModel.MAX_COLS, 1)
+        val text = buildString {
+            repeat(TerminalModel.HISTORY_LIMIT + 25) { append("x\r\n") }
+        }
+        screen.feed(text)
+        assertEquals(TerminalModel.MAX_HISTORY_CELLS / TerminalModel.MAX_COLS, screen.historySize)
+    }
+
     private fun historyText(screen: TerminalModel, row: Int): String {
         val out = StringBuilder()
         for (cell in screen.historyRow(row)) {

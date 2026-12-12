@@ -39,7 +39,7 @@ fun Root(vm: AppViewModel, link: String?) {
     }
 
     LaunchedEffect(link) {
-        if (!link.isNullOrBlank()) vm.pair(link)
+        if (!link.isNullOrBlank()) vm.offerPairing(link)
     }
 
     LaunchedEffect(ui.toast) {
@@ -90,4 +90,12 @@ fun Root(vm: AppViewModel, link: String?) {
     if (ui.agentSheet) AgentSheet(vm)
     if (ui.serversSheet) ServersSheet(vm)
     if (ui.helpOpen) HelpSheet(vm)
+
+    ui.pairingOffer?.let { offer ->
+        PairingDialog(
+            offer = offer,
+            onConfirm = { vm.confirmPairing() },
+            onDismiss = { vm.dismissPairing() },
+        )
+    }
 }

@@ -17,12 +17,31 @@ import org.json.JSONObject
 
 enum class Screen { Connect, Sessions, Chat }
 
+/** A pairing link that arrived from outside; nothing happens until the user confirms. */
+data class PairingOffer(
+    val link: String,
+    val host: String,
+    val cleartext: Boolean,
+)
+
+/** A prompt the network has not acknowledged yet, shown so a send is never invisible. */
+data class PendingSend(
+    val id: String,
+    val text: String,
+    val attachments: Int,
+    val created: Long,
+)
+
+/** Text and attachments handed back to the composer when a send fails. */
+data class Draft(val text: String, val files: List<JSONObject>)
+
 data class UiState(
     val screen: Screen = Screen.Connect,
     val config: ServerConfig? = null,
     val servers: List<ServerConfig> = emptyList(),
     val connecting: Boolean = false,
     val connectError: String? = null,
+    val pairingOffer: PairingOffer? = null,
     val info: ServerInfo? = null,
     val sessions: List<SessionInfo> = emptyList(),
     val sessionsLoading: Boolean = false,
@@ -37,8 +56,12 @@ data class UiState(
     val loadingOlder: Boolean = false,
     val prependGeneration: Int = 0,
     val prepended: Int = 0,
+    val olderLoaded: Boolean = false,
     val sending: Boolean = false,
+    val pending: List<PendingSend> = emptyList(),
+    val draft: Draft? = null,
     val busy: Boolean = false,
+    val permissionBusy: String? = null,
     val permissions: List<PermissionRequest> = emptyList(),
     val models: List<ModelInfo> = emptyList(),
     val providers: List<ProviderInfo> = emptyList(),
@@ -85,7 +108,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var api: Api? = null
     private var eventsCall: Call? = null
     private var streamGeneration = 0
+    private var sessionsGeneration = 0
     private var chatDebounce: Job? = null
+    private var chatRequest = 0
+    private var chatDone: String? = null
     private var sessionsDebounce: Job? = null
     private var pollJob: Job? = null
     private var streamRetry = 0
@@ -99,7 +125,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun initialState(): UiState {
         val servers = prefs.servers
-        val active = servers.firstOrNull { it.id == prefs.activeId } ?: servers.firstOrNull()
+        // A null active id is a sign-out, not "pick the first server again":
+        // relaunching must not silently reconnect to the machine the user left.
+        val active = prefs.activeId?.let { id -> servers.firstOrNull { it.id == id } }
         return UiState(
             servers = servers,
             config = active,
@@ -395,23 +423,53 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         boot()
     }
 
+    /**
+     * A pairing link can arrive from any web page. Nothing is saved and no
+     * request is sent until the user confirms the host in a dialog.
+     */
+    fun offerPairing(link: String) {
+        val parsed = Api.parsePairingInput(link) ?: return
+        if (ui.pairingOffer?.link == link) return
+        val base = parsed.first.trimEnd('/')
+        ui = ui.copy(
+            pairingOffer = PairingOffer(
+                link = link,
+                host = base.removePrefix("http://").removePrefix("https://"),
+                cleartext = Api.cleartextRisk(base),
+            ),
+        )
+    }
+
+    fun confirmPairing() {
+        val offer = ui.pairingOffer ?: return
+        ui = ui.copy(pairingOffer = null)
+        pair(offer.link)
+    }
+
+    fun dismissPairing() {
+        if (ui.pairingOffer != null) ui = ui.copy(pairingOffer = null)
+    }
+
     fun pair(input: String) {
         val parsed = Api.parsePairingInput(input)
         if (parsed == null) {
             ui = ui.copy(connectError = "Paste the full pairing link, for example http://192.168.1.9:4096/auth/connect/CODE")
             return
         }
-        ui = ui.copy(connecting = true, connectError = null)
+        ui = ui.copy(connecting = true, connectError = null, pairingOffer = null)
         viewModelScope.launch {
             try {
                 val token = withContext(Dispatchers.IO) { Api.redeemPairing(parsed.first, parsed.second) }
                 if (token.isBlank()) throw ApiException("The server did not return a token")
-                val label = parsed.first.removePrefix("http://").removePrefix("https://")
+                // The same host can arrive with or without a scheme; keying on
+                // the normal form stops one server becoming two saved rows.
+                val base = Api.normalizeBaseUrl(parsed.first)
+                val label = base.removePrefix("http://").removePrefix("https://")
                 connect(
                     ServerConfig(
-                        id = parsed.first,
+                        id = base,
                         label = label,
-                        baseUrl = parsed.first,
+                        baseUrl = base,
                         token = token,
                     ),
                 )
@@ -470,12 +528,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refreshSessions(showLoading: Boolean = true) {
         val api = api ?: return
+        // A slow request for an older query must not overwrite a newer answer.
+        val generation = ++sessionsGeneration
+        val query = ui.search
         if (showLoading) ui = ui.copy(sessionsLoading = true, sessionsError = null)
         viewModelScope.launch {
             try {
-                val list = withContext(Dispatchers.IO) { api.sessions(ui.search, 80) }
+                val list = withContext(Dispatchers.IO) { api.sessions(query, 80) }
+                if (generation != sessionsGeneration) return@launch
                 ui = ui.copy(sessions = list, sessionsLoading = false, sessionsError = null)
             } catch (e: Exception) {
+                if (generation != sessionsGeneration) return@launch
                 ui = ui.copy(sessionsLoading = false, sessionsError = e.message ?: "Could not load sessions")
             }
         }
@@ -527,6 +590,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openSession(session: SessionInfo) {
         AppForeground.sessionID = session.id
+        chatRequest++
+        chatDone = null
         ui = ui.copy(
             session = session,
             screen = Screen.Chat,
@@ -540,6 +605,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             loadingOlder = false,
             prependGeneration = 0,
             prepended = 0,
+            olderLoaded = false,
+            sending = false,
+            pending = emptyList(),
+            draft = null,
+            permissionBusy = null,
             generation = ui.generation + 1,
         )
         notifier.cancelReply(session.id)
@@ -550,6 +620,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun closeSession() {
         AppForeground.sessionID = null
+        chatRequest++
+        chatDone = null
         ui = ui.copy(
             session = null,
             screen = Screen.Sessions,
@@ -558,6 +630,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             olderCursor = null,
             hasOlder = false,
             loadingOlder = false,
+            olderLoaded = false,
+            sending = false,
+            pending = emptyList(),
+            draft = null,
+            permissionBusy = null,
         )
         refreshSessions(showLoading = false)
     }
@@ -579,18 +656,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun refreshChat() {
+    fun refreshChat(done: String? = null) {
         val api = api ?: return
         val session = ui.session ?: return
+        val request = ++chatRequest
+        if (done != null) chatDone = done
+        // A newer refresh can supersede the one a send started; carrying the id
+        // in a field means the row is still cleared when that newer page lands.
+        val applied = chatDone
         viewModelScope.launch {
             try {
                 val page = withContext(Dispatchers.IO) { api.messagesPage(session.id) }
                 val fresh = withContext(Dispatchers.IO) { runCatching { api.session(session.id) }.getOrNull() }
                 val permissions = withContext(Dispatchers.IO) { api.permissions(session.id) }
-                // Older pages already on screen survive a poll: keep the loaded
-                // prefix and swap in the fresh tail.
-                val hadOlder = ui.hasOlder
-                val messages = if (hadOlder) Api.mergeOlder(ui.messages, page.messages) else page.messages
+                // Polls can overlap while the agent streams. Only the newest
+                // request owns the transcript; an older answer would rewind it.
+                if (request != chatRequest) return@launch
+                // "More pages exist" is not "older pages are loaded". Keying the
+                // merge on `hasOlder` drops the history the user pulled in as
+                // soon as the oldest page arrives and clears the flag.
+                val keepOlder = ui.olderLoaded
+                val messages = if (keepOlder) Api.mergeOlder(ui.messages, page.messages) else page.messages
                 // The session record knows whether the agent runs; the message
                 // list alone cannot tell a running agent from an empty session.
                 val running = fresh?.busy
@@ -603,13 +689,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         permissions = permissions,
                         busy = running,
                         session = fresh ?: ui.session,
-                        olderCursor = if (hadOlder) ui.olderCursor else page.olderCursor,
-                        hasOlder = if (hadOlder) ui.hasOlder else page.olderCursor != null,
+                        olderCursor = if (keepOlder) ui.olderCursor else page.olderCursor,
+                        hasOlder = if (keepOlder) ui.hasOlder else page.olderCursor != null,
+                        olderLoaded = keepOlder,
+                        sending = if (applied == null) ui.sending else false,
+                        pending = if (applied == null) ui.pending else ui.pending.filterNot { it.id == applied },
                     )
+                    if (applied != null) chatDone = null
                 }
             } catch (e: Exception) {
+                if (request != chatRequest) return@launch
                 if (ui.session?.id == session.id) {
-                    ui = ui.copy(chatLoading = false, chatError = e.message ?: "Could not load the conversation")
+                    ui = ui.copy(
+                        chatLoading = false,
+                        chatError = e.message ?: "Could not load the conversation",
+                        sending = if (applied == null) ui.sending else false,
+                        pending = if (applied == null) ui.pending else ui.pending.filterNot { it.id == applied },
+                    )
+                    if (applied != null) chatDone = null
                 }
             }
         }
@@ -630,6 +727,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     messages = page.messages + ui.messages,
                     olderCursor = page.olderCursor,
                     hasOlder = page.olderCursor != null,
+                    olderLoaded = true,
                     loadingOlder = false,
                     prependGeneration = ui.prependGeneration + 1,
                     prepended = page.messages.size,
@@ -645,18 +743,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val api = api ?: return
         val session = ui.session ?: return
         if (text.isBlank() && files.isEmpty()) return
-        ui = ui.copy(sending = true, busy = true)
+        if (ui.sending) return
+        val pending = PendingSend(
+            id = "pending-${System.nanoTime()}",
+            text = text,
+            attachments = files.size,
+            created = System.currentTimeMillis(),
+        )
+        ui = ui.copy(sending = true, busy = true, pending = ui.pending + pending)
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) { api.prompt(session.id, text, files) }
-                ui = ui.copy(sending = false)
-                delay(250)
-                refreshChat()
+                // The local row lives until the refetch it triggers has replaced
+                // it, so the prompt is never invisible after the composer clears.
+                refreshChat(done = pending.id)
                 refreshSessions(showLoading = false)
             } catch (e: Exception) {
-                ui = ui.copy(sending = false, busy = false, toast = e.message ?: "Message failed")
+                // Hand the prompt back rather than swallowing it in a toast.
+                ui = ui.copy(
+                    sending = false,
+                    busy = false,
+                    pending = ui.pending.filterNot { it.id == pending.id },
+                    draft = Draft(text, files),
+                    toast = e.message ?: "Message failed",
+                )
             }
         }
+    }
+
+    /** The composer has taken a failed draft back. */
+    fun consumeDraft() {
+        if (ui.draft != null) ui = ui.copy(draft = null)
     }
 
     fun stop() {
@@ -676,15 +793,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun replyPermission(request: PermissionRequest, decision: String) {
         val api = api ?: return
+        if (ui.permissionBusy != null) return
+        ui = ui.copy(permissionBusy = request.id)
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) { api.replyPermission(request.sessionID, request.id, decision) }
-                ui = ui.copy(permissions = ui.permissions.filterNot { it.id == request.id })
-                delay(300)
-                refreshChat()
+                ui = ui.copy(
+                    permissions = ui.permissions.filterNot { it.id == request.id },
+                    permissionBusy = null,
+                )
             } catch (e: Exception) {
-                ui = ui.copy(toast = e.message ?: "Permission reply failed")
+                // The reply may have landed even though the response did not.
+                ui = ui.copy(permissionBusy = null, toast = e.message ?: "Permission reply failed")
             }
+            // A banner is truthful only while the server still lists the request.
+            // Re-read instead of trusting the optimistic removal.
+            loadPermissions()
         }
     }
 
@@ -860,6 +984,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             while (isActive) {
                 delay(5000)
                 if (ui.screen == Screen.Chat && ui.busy) refreshChat()
+                if (ui.screen == Screen.Connect) probeEngine(autoStart = false)
                 if (ui.screen == Screen.Sessions && !ui.streamConnected) refreshSessions(showLoading = false)
             }
         }
@@ -1013,6 +1138,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun terminalClear() {
+        // Ctrl-L asks the shell to clear its own screen. Resetting the model
+        // alone would leave the shell's cursor and erase state pointing at text
+        // the model no longer has, so the next prompt paints in the wrong place.
+        val live = terminal
+        if (live != null && ui.terminalConnected) {
+            live.send("\u000c")
+            return
+        }
         terminalModel.reset()
         ui = ui.copy(terminalRevision = terminalModel.revision)
     }

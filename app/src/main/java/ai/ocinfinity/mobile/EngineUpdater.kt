@@ -68,11 +68,14 @@ object EngineUpdater {
             for (assetIndex in 0 until assets.length()) {
                 val asset = assets.optJSONObject(assetIndex) ?: continue
                 val name = asset.optString("name")
-                if (name == ASSET || name.startsWith("oc-engine-android")) {
+                // Only the arm64 bundle is installable. A prefix match would
+                // also accept x86_64 builds and .sha256 sidecars, and install
+                // whichever GitHub happened to list first.
+                if (name == ASSET) {
                     candidates += name to asset
                 }
             }
-            val chosen = candidates.firstOrNull { it.first == ASSET } ?: candidates.firstOrNull() ?: continue
+            val chosen = candidates.firstOrNull() ?: continue
             val url = chosen.second.optString("browser_download_url")
             if (url.isBlank()) continue
             found += Release(tag, url, chosen.second.optLong("size", 0L))
@@ -116,6 +119,7 @@ object EngineUpdater {
         val stage = File(context.filesDir, "engine.stage")
         val dir = File(context.filesDir, "engine")
         val aside = File(context.filesDir, "engine.old")
+        var swapped = false
         return try {
             download.delete()
             stage.deleteRecursively()
@@ -159,30 +163,62 @@ object EngineUpdater {
             File(stage, "VERSION").writeText(release.tag)
             if (bundled != null) File(stage, ".bundled").writeText(bundled)
 
-            if (dir.exists() && !dir.renameTo(aside)) {
-                throw IOException("Could not move the old engine aside")
-            }
-            if (!stage.renameTo(dir)) {
-                aside.renameTo(dir)
+            if (!swapIn(dir, stage, aside)) {
                 throw IOException("Could not put the new engine in place")
             }
-            aside.deleteRecursively()
-            download.delete()
+            swapped = true
 
             val restarted = EngineRuntime.restart(context)
             if (restarted.isFailure) {
+                val reason = EngineRuntime.lastError ?: restarted.exceptionOrNull()?.message
+                // The new bundle never answered. Put the old tree back before
+                // reporting, or one bad release leaves no engine at all.
+                val restored = restore(dir, aside)
+                if (restored) {
+                    swapped = false
+                    EngineRuntime.restart(context)
+                }
                 return Result.failure(
                     IllegalStateException(
-                        "Engine ${release.tag} installed but did not start: " +
-                            (EngineRuntime.lastError ?: restarted.exceptionOrNull()?.message),
+                        if (restored) {
+                            "Engine ${release.tag} did not start ($reason); the previous bundle is back."
+                        } else {
+                            "Engine ${release.tag} did not start ($reason), and the previous bundle could not be restored."
+                        },
                     ),
                 )
             }
+            aside.deleteRecursively()
+            swapped = false
+            download.delete()
             Result.success(release.tag)
         } catch (e: Exception) {
+            if (swapped) runCatching { restore(dir, aside) }
             download.delete()
             stage.deleteRecursively()
             Result.failure(e)
         }
+    }
+
+    /**
+     * Moves the staged bundle over the live one, keeping the old tree in
+     * [aside] so a failed boot can be undone. False means the live tree is
+     * untouched.
+     */
+    internal fun swapIn(dir: File, stage: File, aside: File): Boolean {
+        aside.deleteRecursively()
+        if (dir.exists() && !dir.renameTo(aside)) return false
+        if (!stage.renameTo(dir)) {
+            if (aside.exists()) aside.renameTo(dir)
+            return false
+        }
+        return true
+    }
+
+    /** Puts the previous bundle back. False when it is no longer there. */
+    internal fun restore(dir: File, aside: File): Boolean {
+        if (!aside.exists()) return false
+        dir.deleteRecursively()
+        return aside.renameTo(dir)
     }
 }

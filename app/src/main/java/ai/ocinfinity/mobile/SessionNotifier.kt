@@ -61,6 +61,10 @@ class SessionNotifier(private val context: Context) {
         runCatching { manager.cancel(replyID(sessionID)) }
     }
 
+    fun cancelPermission(requestID: String) {
+        runCatching { manager.cancel(permissionID(requestID)) }
+    }
+
     fun cancelAll() {
         runCatching { manager.cancelAll() }
     }
@@ -94,7 +98,7 @@ class SessionNotifier(private val context: Context) {
         private const val REPLIES = "session_replies"
         private const val PERMISSIONS = "session_permissions"
 
-        fun replyID(sessionID: String): Int = 2_000 + (sessionID.hashCode() and 0x0FFFFFFF)
-        fun permissionID(requestID: String): Int = 3_000 + (requestID.hashCode() and 0x0FFFFFFF)
+        fun replyID(sessionID: String): Int = 0x20000000 or (sessionID.hashCode() and 0x0FFFFFFF)
+        fun permissionID(requestID: String): Int = 0x40000000 or (requestID.hashCode() and 0x0FFFFFFF)
     }
 }

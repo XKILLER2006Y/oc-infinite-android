@@ -23,11 +23,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,9 +46,11 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ai.ocinfinity.mobile.Api
 import ai.ocinfinity.mobile.AppViewModel
 import ai.ocinfinity.mobile.EngineManager
 import ai.ocinfinity.mobile.EngineStatus
+import ai.ocinfinity.mobile.PairingOffer
 import ai.ocinfinity.mobile.ServerConfig
 import ai.ocinfinity.mobile.UiState
 
@@ -58,6 +62,7 @@ fun ConnectScreen(vm: AppViewModel) {
     var token by remember { mutableStateOf(ui.config?.token ?: "") }
     var pairingLink by remember { mutableStateOf("") }
     var showToken by remember { mutableStateOf(false) }
+    var deleteTarget by remember { mutableStateOf<ServerConfig?>(null) }
     val context = LocalContext.current
     val version = remember(context) {
         runCatching {
@@ -150,6 +155,15 @@ fun ConnectScreen(vm: AppViewModel) {
                     hint = "192.168.1.20:4096",
                     keyboard = KeyboardType.Uri,
                 )
+                if (address.isNotBlank() && Api.cleartextRisk(address)) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "This address is not encrypted (http). Use it only on a network you trust.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        lineHeight = 18.sp,
+                    )
+                }
                 Spacer(Modifier.height(10.dp))
                 Field(
                     value = token,
@@ -162,14 +176,19 @@ fun ConnectScreen(vm: AppViewModel) {
                     keyboard = KeyboardType.Password,
                     secret = !showToken,
                     trailing = {
-                        Text(
-                            text = if (showToken) "HIDE" else "SHOW",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
+                        Box(
                             modifier = Modifier
-                                .clickable { showToken = !showToken }
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                        )
+                                .heightIn(min = 44.dp)
+                                .widthIn(min = 44.dp)
+                                .clickable { showToken = !showToken },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = if (showToken) "HIDE" else "SHOW",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                     },
                 )
             } else {
@@ -218,11 +237,12 @@ fun ConnectScreen(vm: AppViewModel) {
                 enabled = !ui.connecting,
                 onClick = {
                     if (mode == 0) {
+                        val base = Api.normalizeBaseUrl(address).ifBlank { "server" }
                         vm.connect(
                             ServerConfig(
-                                id = address.ifBlank { "server" },
-                                label = address.ifBlank { "server" },
-                                baseUrl = address,
+                                id = base,
+                                label = base.removePrefix("http://").removePrefix("https://"),
+                                baseUrl = base,
                                 token = token.trim(),
                             ),
                         )
@@ -252,10 +272,32 @@ fun ConnectScreen(vm: AppViewModel) {
                         server = server,
                         active = ui.config?.id == server.id,
                         onPick = { vm.switchServer(server.id) },
-                        onDelete = { vm.deleteServer(server.id) },
+                        onDelete = { deleteTarget = server },
                     )
                     Spacer(Modifier.height(8.dp))
                 }
+            }
+
+            deleteTarget?.let { target ->
+                AlertDialog(
+                    onDismissRequest = { deleteTarget = null },
+                    title = { Text("Remove this server?") },
+                    text = {
+                        Text(
+                            "“${target.label.ifBlank { target.host }}” and its paired token are removed from this phone. " +
+                                "You will need a new pairing code to reconnect.",
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                deleteTarget = null
+                                vm.deleteServer(target.id)
+                            },
+                        ) { Text("Remove") }
+                    },
+                    dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Cancel") } },
+                )
             }
 
             Spacer(Modifier.height(24.dp))
@@ -277,7 +319,12 @@ fun ConnectScreen(vm: AppViewModel) {
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "Nothing leaves your devices.",
+                    // Scope the claim to the mode that makes it true.
+                    text = if (ui.config == null || Api.isLoopback(ui.config.baseUrl)) {
+                        "On-device mode keeps the work on this phone."
+                    } else {
+                        "Prompts and output go to ${ui.config?.host}."
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -341,7 +388,8 @@ private fun EngineCard(vm: AppViewModel, ui: UiState, onStart: () -> Unit) {
                 StatusDot(
                     active = engine.status == EngineStatus.Running,
                     tone = tone,
-                    pulsing = engine.status == EngineStatus.Starting || engine.status == EngineStatus.Running,
+                    // A healthy engine is steady. Only the in-between state moves.
+                    pulsing = engine.status == EngineStatus.Starting,
                 )
             }
 
@@ -411,6 +459,39 @@ private fun EngineCard(vm: AppViewModel, ui: UiState, onStart: () -> Unit) {
             }
         }
     }
+}
+
+@Composable
+fun PairingDialog(offer: PairingOffer, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Pair with this server?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = offer.host,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontFamily = FontFamily.Monospace,
+                )
+                Text(
+                    text = "A link opened the app. Pairing gives that machine your prompts, files and permission decisions. If you did not start pairing on it, cancel.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    lineHeight = 18.sp,
+                )
+                if (offer.cleartext) {
+                    Text(
+                        text = "This address is http, not https. Anyone on the network can read or change the traffic, including the pairing code.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        lineHeight = 18.sp,
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("Pair") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable
@@ -503,14 +584,19 @@ private fun SavedServerRow(
             if (active) {
                 Badge(text = "active", tone = tone)
             } else {
-                Text(
-                    text = "remove",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.outline,
+                Box(
                     modifier = Modifier
-                        .clickable { onDelete() }
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                )
+                        .heightIn(min = 44.dp)
+                        .widthIn(min = 44.dp)
+                        .clickable { onDelete() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "remove",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.outline,
+                    )
+                }
             }
         }
     }

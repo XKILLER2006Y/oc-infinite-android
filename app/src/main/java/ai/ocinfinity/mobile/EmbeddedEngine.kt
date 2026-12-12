@@ -104,18 +104,24 @@ object EngineRuntime {
         }
 
         return try {
-            install(context)
-            if (!installed(context)) {
-                lastError = "The engine bundle is missing from this build"
-                return Result.failure(IllegalStateException(lastError))
-            }
-
-            // A previous app process can leave the engine running. Adopt it
-            // instead of spawning a second server that cannot bind the port.
+            // Check the port before touching the bundle. An engine adopted from
+            // a previous app process is still reading its files, so replacing
+            // the tree under it breaks lazy loads and reads as a random crash.
             when (val port = portStatus(context)) {
                 is Port.Ours -> {
                     adoptedPid = port.pid
+                    port.pid?.let { rememberPid(context, it) }
                     return Result.success(Unit)
+                }
+
+                is Port.Stale -> {
+                    // It answers HTTP but rejects this app's password: almost
+                    // always our own engine from before a token reset.
+                    val pid = port.pid ?: readPid(context)
+                    if (pid == null || !reclaim(context, pid)) {
+                        lastError = "An engine on port $PORT is using a different credential and could not be stopped. Force-stop this app and start it again."
+                        return Result.failure(IllegalStateException(lastError))
+                    }
                 }
 
                 Port.Foreign -> {
@@ -124,6 +130,12 @@ object EngineRuntime {
                 }
 
                 Port.Free -> Unit
+            }
+
+            install(context)
+            if (!installed(context)) {
+                lastError = "The engine bundle is missing from this build"
+                return Result.failure(IllegalStateException(lastError))
             }
             rotateLog(context)
 
@@ -160,6 +172,7 @@ object EngineRuntime {
 
             val started = builder.start()
             process = started
+            rememberPid(context, childPid())
 
             // A missing library or a bad bundle dies in under a second. Surface
             // that as an error instead of letting the UI poll for six minutes.
@@ -195,15 +208,61 @@ object EngineRuntime {
         adoptedPid?.let { pid ->
             // Same uid, so toybox can signal the orphan. It is the engine this
             // app started before Android killed the app process.
-            runCatching {
-                val kill = ProcessBuilder(Toolchain.systemKill(), "-TERM", pid.toString())
-                    .redirectErrorStream(true)
-                    .start()
-                kill.waitFor(1_500, TimeUnit.MILLISECONDS)
-            }
+            killPid(pid)
         }
         adoptedPid = null
     }
+
+    private fun killPid(pid: Long) {
+        runCatching {
+            val kill = ProcessBuilder(Toolchain.systemKill(), "-TERM", pid.toString())
+                .redirectErrorStream(true)
+                .start()
+            kill.waitFor(1_500, TimeUnit.MILLISECONDS)
+        }
+    }
+
+    /** Signals a recorded engine and waits for the port to come back free. */
+    @Synchronized
+    private fun reclaim(context: Context, pid: Long): Boolean {
+        if (pid <= 0 || pid == android.os.Process.myPid().toLong()) return false
+        // Never signal a recycled pid that is not the engine we started.
+        val cmdline = runCatching { File("/proc/$pid/cmdline").readText() }.getOrNull() ?: return false
+        if (!cmdline.contains("opencode.mjs")) return false
+        killPid(pid)
+        val deadline = System.currentTimeMillis() + 3_000
+        while (System.currentTimeMillis() < deadline) {
+            if (portStatus(context) is Port.Free) return true
+            Thread.sleep(120)
+        }
+        return portStatus(context) is Port.Free
+    }
+
+    private fun pidFile(context: Context): File = File(context.filesDir, "engine.pid")
+
+    /**
+     * The engine is our direct child, and `java.lang.Process` on Android does
+     * not expose its pid. `/proc` does, for a process in our own uid.
+     */
+    private fun childPid(): Long? {
+        val self = android.os.Process.myPid()
+        val children = runCatching { File("/proc/$self/task/$self/children").readText().trim() }.getOrNull()
+        if (children.isNullOrBlank()) return null
+        return children.split(' ')
+            .mapNotNull { it.toLongOrNull() }
+            .firstOrNull { pid ->
+                runCatching { File("/proc/$pid/cmdline").readText() }
+                    .getOrNull()?.contains("opencode.mjs") == true
+            }
+    }
+
+    private fun rememberPid(context: Context, pid: Long?) {
+        if (pid == null) return
+        runCatching { pidFile(context).writeText(pid.toString()) }
+    }
+
+    private fun readPid(context: Context): Long? =
+        runCatching { pidFile(context).readText().trim().toLong() }.getOrNull()?.takeIf { it > 0 }
 
     fun tail(context: Context, lines: Int = 24): String {
         val log = logFile(context)
@@ -288,10 +347,23 @@ object EngineRuntime {
             copyAsset(context, "engine", tmp)
             if (wanted != null) File(tmp, ".bundled").writeText(wanted)
             if (File(tmp, "opencode.mjs").isFile) {
-                dir.deleteRecursively()
-                if (!tmp.renameTo(dir)) {
-                    tmp.copyRecursively(dir, overwrite = true)
-                    tmp.deleteRecursively()
+                val aside = File(context.filesDir, "engine.old")
+                aside.deleteRecursively()
+                if (dir.exists() && dir.renameTo(aside)) {
+                    if (tmp.renameTo(dir)) {
+                        aside.deleteRecursively()
+                    } else {
+                        // Put the live bundle back rather than leaving none.
+                        aside.renameTo(dir)
+                        tmp.copyRecursively(dir, overwrite = true)
+                        tmp.deleteRecursively()
+                    }
+                } else {
+                    // First install: there is no live tree to preserve.
+                    if (!tmp.renameTo(dir)) {
+                        tmp.copyRecursively(dir, overwrite = true)
+                        tmp.deleteRecursively()
+                    }
                 }
             } else {
                 tmp.deleteRecursively()
@@ -333,6 +405,7 @@ object EngineRuntime {
     private sealed interface Port {
         data object Free : Port
         data class Ours(val pid: Long?) : Port
+        data class Stale(val pid: Long?) : Port
         data object Foreign : Port
     }
 
@@ -352,6 +425,10 @@ object EngineRuntime {
                     JSONObject(response.body?.string().orEmpty()).optLong("pid").takeIf { it > 0 }
                 }.getOrNull()
                 Port.Ours(pid)
+            } else if (response.code == 401 || response.code == 403) {
+                // It speaks HTTP but refuses this app's password. That is our
+                // engine after a token reset, not a foreign server.
+                Port.Stale(readPid(context))
             } else {
                 Port.Foreign
             }

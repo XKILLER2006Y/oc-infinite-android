@@ -59,6 +59,7 @@ class TerminalFlowTest {
         val model = TerminalModel(80, 24)
         val connected = CountDownLatch(1)
         val painted = CountDownLatch(1)
+        val sized = CountDownLatch(1)
         val failure = arrayOfNulls<String>(1)
 
         val engine = EngineTerminal(
@@ -68,6 +69,7 @@ class TerminalFlowTest {
                 synchronized(model) {
                     model.feed(chunk)
                     if (model.rowText(0).contains("OC_VT_OK")) painted.countDown()
+                    if (model.bufferText().contains("30 100")) sized.countDown()
                 }
             },
             onState = { isConnected, error ->
@@ -92,6 +94,63 @@ class TerminalFlowTest {
         engine.resize(100, 30)
         Thread.sleep(500)
         assertEquals("OC_VT_OK", synchronized(model) { model.rowText(0) }.trim())
+
+        // Not just the model: the shell's terminal must actually be 30x100.
+        engine.send("stty size\r")
+        assertTrue(
+            "the pty never reported 30 100; resize did not reach the shell",
+            sized.await(30, TimeUnit.SECONDS),
+        )
+
+        // Scrolling is end-to-end: a real shell prints more than a screen, the
+        // rows that leave the top land in history, and ED 3 empties it again.
+        engine.send("i=0; while [ \$i -lt 40 ]; do i=$((i+1)); echo \$i; done\r")
+        assertTrue("output never scrolled into history", awaitHistory(model, atLeast = 1))
+        val transcript = synchronized(model) { model.transcriptText() }
+        assertTrue(
+            "the last line is missing from the transcript:\n$transcript",
+            transcript.lineSequence().any { it.trim() == "40" },
+        )
+        assertTrue(
+            "the first scrolled line is missing from the transcript:\n$transcript",
+            transcript.lineSequence().any { it.trim() == "1" },
+        )
+
+        engine.send("printf '\\033[3J'\r")
+        val cleared = awaitHistory(model, atLeast = 0, empty = true)
+        assertTrue("ED 3 did not clear scrollback", cleared)
+
+        // The soft keyboard's backspace must send DEL (0x7f), not BS (0x08) or
+        // nothing. If the byte never arrives, the shell runs `echo abcd` and
+        // the buffer contains "abcd"; a working delete leaves only "abc".
+        engine.send("echo abcd")
+        engine.send("\u007f")
+        engine.send("\r")
+        val deleted = awaitBuffer(model) { it.contains("abc") && !it.contains("abcd") }
+        assertTrue(
+            "backspace never reached the shell; buffer:\n${synchronized(model) { model.bufferText() }}",
+            deleted,
+        )
+    }
+
+    private fun awaitBuffer(model: TerminalModel, predicate: (String) -> Boolean): Boolean {
+        val deadline = System.currentTimeMillis() + 30_000
+        while (System.currentTimeMillis() < deadline) {
+            if (synchronized(model) { predicate(model.bufferText()) }) return true
+            Thread.sleep(200)
+        }
+        return false
+    }
+
+    private fun awaitHistory(model: TerminalModel, atLeast: Int, empty: Boolean = false): Boolean {
+        val deadline = System.currentTimeMillis() + 30_000
+        while (System.currentTimeMillis() < deadline) {
+            val size = synchronized(model) { model.historySize }
+            if (empty && size == 0) return true
+            if (!empty && size >= atLeast) return true
+            Thread.sleep(200)
+        }
+        return false
     }
 
     /**

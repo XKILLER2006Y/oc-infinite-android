@@ -685,10 +685,7 @@ class TerminalModel(cols: Int = 80, rows: Int = 24) {
                 eraseLine(cursorRow, 0, cursorCol)
             }
             2 -> for (row in 0 until rows) blankRow(row)
-            3 -> {
-                for (row in 0 until rows) blankRow(row)
-                history.clear()
-            }
+            3 -> history.clear()
             else -> for (row in 0 until rows) blankRow(row)
         }
     }
@@ -710,7 +707,10 @@ class TerminalModel(cols: Int = 80, rows: Int = 24) {
         if (height <= 0) return
         val shift = count.coerceIn(0, height)
         if (shift == 0) return
-        if (top == 0 && bottom == rows - 1) {
+        // Only the normal screen owns scrollback. A full-screen app on the
+        // alternate screen scrolls constantly; those rows belong to the app,
+        // not to the shell's history.
+        if (top == 0 && bottom == rows - 1 && normalBuffer == null) {
             for (row in 0 until shift) pushHistory(row)
         }
         for (row in top..bottom) {
@@ -721,7 +721,13 @@ class TerminalModel(cols: Int = 80, rows: Int = 24) {
 
     private fun pushHistory(row: Int) {
         history.addLast(Array(cols) { col -> buffer[row * cols + col] })
-        if (history.size > HISTORY_LIMIT) history.removeFirst()
+        // Rows are the unit the user sees, cells are the unit memory follows.
+        // A 500-column grid at the row cap would hold half a million objects,
+        // so the cap tightens as the grid widens.
+        val limit = HISTORY_LIMIT
+            .coerceAtMost(MAX_HISTORY_CELLS / cols.coerceAtLeast(1))
+            .coerceAtLeast(MIN_HISTORY_ROWS)
+        while (history.size > limit) history.removeFirst()
     }
 
     private fun scrollDown(top: Int, bottom: Int, count: Int) {
@@ -835,6 +841,8 @@ class TerminalModel(cols: Int = 80, rows: Int = 24) {
 
         /** Long enough for a build log, small enough to stay cheap on a phone. */
         const val HISTORY_LIMIT = 2_000
+        const val MAX_HISTORY_CELLS = 400_000
+        const val MIN_HISTORY_ROWS = 200
 
         const val MIN_FONT_SP = 9
         const val MAX_FONT_SP = 20

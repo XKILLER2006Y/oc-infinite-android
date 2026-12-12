@@ -71,8 +71,8 @@ jobs:
           script: |
             set -e
             gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
-            # Tests may fail; the screenshot below is the evidence that matters
-            # most, so capture it either way and fail the job at the end.
+            # Capture the screenshot and logs either way, then fail the job with
+            # the test status at the end.
             set +e
             gradle :app:connectedDebugAndroidTest --no-daemon
             tests=$?
