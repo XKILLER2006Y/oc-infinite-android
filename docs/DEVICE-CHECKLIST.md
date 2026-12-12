@@ -11,6 +11,7 @@ shipped by the emulators - say so, rather than implying hardware proof.
 
 Results for 1.7.1 on a OnePlus 11R:
 [`DEVICE-RESULTS.md`](DEVICE-RESULTS.md).
+1.8.0 has not had this pass; its two route rows are the next thing to run.
 
 ## Record this first
 

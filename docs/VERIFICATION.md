@@ -1,11 +1,61 @@
 # Verification
 
-<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 48968513205 48968811816 48969095898 48969496405 48969824048 48970719041 48970719202 48972736585 48973065051 48974242442 48974242470 48974399068 48974398956 48975325285 48975325338 48980472940 48980472934 48988004846 48988304337 48989104294 48990814552 48990814579 48990814590 -->
+<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 48968513205 48968811816 48969095898 48969496405 48969824048 48970719041 48970719202 48972736585 48973065051 48974242442 48974242470 48974399068 48974398956 48975325285 48975325338 48980472940 48980472934 48988004846 48988304337 48989104294 48990814552 48990814579 48990814590 48992078637 48992090700 48992090728 -->
 
 Every claim on this page names a run. `.github/scripts/check-evidence.sh` reads
 the marker above and asks GitHub for each run's conclusion, so a note cannot cite
 a run that failed or never happened. Historical failures stay in prose, where
 they belong: a red run and the fix it forced are part of the record.
+
+## 1.8.0 — the route engine on the phone
+
+1.7.1 could not rotate anything: the engine bundle had no Infinite code in it.
+The rotation lives in the desktop's Electron main process and in `infinite-rs`,
+an addon that was never built for Android. 1.8.0 wraps `infinite-core` in
+`native/oc-infinite`, ships it and `wireproxy` as `lib*_exec.so`, and starts the
+engine with `HTTP_PROXY` pointing at the daemon's gate.
+
+| Run | Commit / tag | Result |
+|---|---|---|
+| [48988004846](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48988004846) | `4b15560` | success — `infinite-core` daemon and `wireproxy` cross-compiled for both ABIs, ELF machine and `NEEDED` asserted |
+| [48988304337](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48988304337) | `infinite-v0.1.0` | success — published `oc-infinite-android-{aarch64,x86_64}.tar.gz` |
+| [48988748760](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48988748760) | `d008787` | **failure** — a dropped newline in `Prefs.kt` and a missing import; compile errors, not product defects |
+| [48989104294](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48989104294) | `9d179aa` | success — the APK carries `liboc_infinite_exec.so` and `libwireproxy_exec.so`, tarballs pinned by digest |
+| [48989671889](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48989671889) | `2cd829b` | **failure** — device: the daemon's `engine` flag was read before Node bound the port |
+| [48990109097](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48990109097) | `1f3922b` | **failure** — the same flag race, plus the terminal scroll test raced a 40-line loop |
+| [48990814579](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48990814579) | `fa621bb` | success — unit tests and both APKs, both route binaries asserted |
+| [48990814552](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48990814552) | `fa621bb` | success — **31 tests per API, 0 failures, 1 skip** (`RealProviderTest`) |
+| [48990814590](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48990814590) | `fa621bb` | success — `check-evidence.sh` on the docs |
+| [48992090700](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48992090700) | `app-v1.8.0` | success — the tag build published both APKs, `CN=OC Infinite`, both route binaries asserted |
+| [48992090728](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48992090728) | `app-v1.8.0` | success — the tag commit's own device matrix, **31 tests per API, 0 failures, 1 skip** |
+
+`InfiniteDaemonTest` is the new contract, on both APIs: start the engine, wait
+for `/api/info`, then require `/health`, the gate's `CONNECT` tunnel to a
+loopback echo server, executable links for `wireproxy` and
+`wireproxy-linux-{arm64,x64}`, `warp` reported ready by the core, a mode that is
+not the `$undefined` sentinel, and an options round-trip that sticks.
+
+### Artifacts
+
+`app-v1.8.0`, published by run
+[48992090700](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48992090700):
+
+| Asset | Bytes | SHA-256 |
+|---|---|---|
+| `app-release.apk` (arm64-v8a) | 97,815,912 | `dcd4c7458a24c3c68bf4676f002e93fd62a0b061251d7142cdcad4d46d8b3201` |
+| `app-release-x86_64.apk` | 97,997,444 | `d90bf1b47007457624bd02ea9e0007de5684d4297430058c65b913f09a2c293a` |
+
+`releases/latest` reports `app-v1.8.0`. The certificate is still
+`CN=OC Infinite`; the APK grew by about 8 MB because it now carries
+`liboc_infinite_exec.so` and `libwireproxy_exec.so` for its ABI.
+
+### Not yet on hardware
+
+The OnePlus 11R was disconnected for this release. Cold start, font and
+landscape, the terminal and the nine-minute screen-off soak remain valid for
+1.7.1 and are unaffected by this change, but rotation, `New IP` and a real
+free-limit recovery have not been run on a phone. `docs/DEVICE-CHECKLIST.md`
+carries the steps; until then this release is emulator-verified only.
 
 ## 1.7.1 — credentials, a bounded log, a real signature
 
