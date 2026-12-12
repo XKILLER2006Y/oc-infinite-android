@@ -120,6 +120,7 @@ class AppViewModel @JvmOverloads constructor(
     private var sessionsDebounce: Job? = null
     private var pollJob: Job? = null
     private var streamRetry = 0
+    private val recoveriesInFlight = mutableSetOf<String>()
     private var foreground = true
     private var engineStartInFlight = false
     private var credentialRepairTried = false
@@ -702,6 +703,7 @@ class AppViewModel @JvmOverloads constructor(
                         pending = if (applied == null) ui.pending else ui.pending.filterNot { it.id == applied },
                     )
                     if (applied != null) chatDone = null
+                    if (!running) maybeRecoverLimit(session, messages)
                 }
             } catch (e: Exception) {
                 if (request != chatRequest) return@launch
@@ -714,6 +716,38 @@ class AppViewModel @JvmOverloads constructor(
                     )
                     if (applied != null) chatDone = null
                 }
+            }
+        }
+    }
+
+    /**
+     * The route engine recovers a free limit it sees on the engine's event
+     * stream. Android can keep this process from reading that stream - frozen
+     * in the background, killed and restarted - and then the failed step is
+     * already on the last message with nobody left to act on it. Hand that
+     * chat to the same watcher once; it still owns the rotation, the lock and
+     * the "continue" message, so the UI never rotates on its own.
+     */
+    private fun maybeRecoverLimit(session: SessionInfo, messages: List<ChatMessage>) {
+        if (ui.infiniteBusy || !ui.infinite.auto) return
+        val last = messages.lastOrNull() ?: return
+        if (!InfiniteRecovery.isFreeLimit(last)) return
+        val now = System.currentTimeMillis()
+        if (!InfiniteRecovery.isRecent(last.created, now)) return
+        val context = getApplication<Application>()
+        if (!InfiniteDaemon.available(context)) return
+        val key = InfiniteRecovery.key(session.id, last.id)
+        if (key in recoveriesInFlight || !InfiniteRecovery.due(prefs.recoveries(), key, now)) return
+        recoveriesInFlight.add(key)
+        viewModelScope.launch {
+            try {
+                val accepted = withContext(Dispatchers.IO) { InfiniteDaemon.recover(context, session.id) }
+                if (accepted) {
+                    prefs.rememberRecovery(key, now)
+                    ui = ui.copy(toast = "Free limit hit — changing the IP and continuing")
+                }
+            } finally {
+                recoveriesInFlight.remove(key)
             }
         }
     }

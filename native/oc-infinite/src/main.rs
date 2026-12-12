@@ -108,16 +108,36 @@ fn kill_orphan_wireproxy() {
 
 // ---------------- curl shim ----------------
 
-/// Answers the calls `infinite-core` makes with `curl -s -m N [-x proxy] URL`.
-fn curl_shim(args: &[String]) -> i32 {
+struct CurlOut {
+    status: u16,
+    body: String,
+    went_to_output: bool,
+    write_out: Option<String>,
+}
+
+/// Performs one `curl` call. Split from [curl_shim] so the exit contract - the
+/// status code, the file, the write-out - can be tested without a process.
+fn curl_fetch(args: &[String]) -> Result<CurlOut, i32> {
     let mut timeout = 20u64;
     let mut proxy: Option<String> = None;
     let mut url: Option<String> = None;
+    let mut output: Option<String> = None;
+    let mut write_out: Option<String> = None;
+    let mut fail_on_error = false;
     let mut i = 0;
     while i < args.len() {
         let a = &args[i];
         match a.as_str() {
-            "-s" | "-f" | "-L" | "-k" | "--silent" | "--fail" | "--location" => {}
+            "-s" | "-L" | "-k" | "--silent" | "--location" | "--insecure" | "--compressed" => {}
+            "-f" | "--fail" | "--fail-with-body" => fail_on_error = true,
+            "-o" | "--output" => {
+                i += 1;
+                output = args.get(i).cloned();
+            }
+            "-w" | "--write-out" => {
+                i += 1;
+                write_out = args.get(i).cloned();
+            }
             "-m" | "--max-time" => {
                 i += 1;
                 if let Some(v) = args.get(i).and_then(|s| s.parse::<u64>().ok()) {
@@ -128,6 +148,12 @@ fn curl_shim(args: &[String]) -> i32 {
                 i += 1;
                 proxy = args.get(i).cloned();
             }
+            _ if a.starts_with("--write-out=") => {
+                write_out = Some(a["--write-out=".len()..].to_string());
+            }
+            _ if a.starts_with("--output=") => {
+                output = Some(a["--output=".len()..].to_string());
+            }
             _ if a.starts_with("-m") && a.len() > 2 => {
                 if let Ok(v) = a[2..].parse::<u64>() {
                     timeout = v.max(1);
@@ -136,12 +162,18 @@ fn curl_shim(args: &[String]) -> i32 {
             _ if a.starts_with("-x") && a.len() > 2 => {
                 proxy = Some(a[2..].to_string());
             }
+            _ if a.starts_with("-w") && a.len() > 2 => {
+                write_out = Some(a[2..].to_string());
+            }
+            _ if a.starts_with("-o") && a.len() > 2 => {
+                output = Some(a[2..].to_string());
+            }
             _ if a.starts_with('-') => {}
             _ => url = Some(a.clone()),
         }
         i += 1;
     }
-    let Some(url) = url else { return 2 };
+    let Some(url) = url else { return Err(2) };
     let mut builder = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(timeout))
         .connect_timeout(Duration::from_secs(timeout.min(10)))
@@ -149,19 +181,51 @@ fn curl_shim(args: &[String]) -> i32 {
     builder = match proxy {
         Some(p) => match reqwest::Proxy::all(&p) {
             Ok(proxy) => builder.proxy(proxy),
-            Err(_) => return 7,
+            Err(_) => return Err(7),
         },
         None => builder.no_proxy(),
     };
-    let Ok(client) = builder.build() else { return 7 };
-    match client.get(&url).send() {
-        Ok(res) => {
-            if let Ok(text) = res.text() {
+    let Ok(client) = builder.build() else { return Err(7) };
+    let Ok(res) = client.get(&url).send() else { return Err(7) };
+    let status = res.status().as_u16();
+    if fail_on_error && status >= 400 {
+        return Err(22);
+    }
+    let body = res.text().unwrap_or_default();
+    let mut went_to_output = false;
+    match output.as_deref() {
+        Some("-") => {}
+        Some(path) if !path.is_empty() => {
+            if std::fs::write(path, &body).is_err() {
+                return Err(23);
+            }
+            went_to_output = true;
+        }
+        _ => {}
+    }
+    Ok(CurlOut { status, body, went_to_output, write_out })
+}
+
+/// Answers the calls `infinite-core` makes with `curl`.
+///
+/// The flags that matter are the ones the crate actually passes, and the output
+/// flags are not cosmetic: `proxy_works` reads `%{http_code}` from stdout while
+/// sending the body to `/dev/null`, so a shim that printed the body there made
+/// every proxy check fail and left PROXY/SOCKS unusable on the phone.
+fn curl_shim(args: &[String]) -> i32 {
+    match curl_fetch(args) {
+        Ok(out) => {
+            if let Some(format) = out.write_out {
+                let text = format
+                    .replace("%{http_code}", &out.status.to_string())
+                    .replace("%{response_code}", &out.status.to_string());
                 print!("{text}");
+            } else if !out.went_to_output {
+                print!("{}", out.body);
             }
             0
         }
-        Err(_) => 7,
+        Err(code) => code,
     }
 }
 
@@ -359,6 +423,24 @@ fn dispatch(mut req: tiny_http::Request, ctx: &Ctx) {
                 }),
             )
         }
+        ("POST", "/recover") => {
+            let body = read_body(&mut req);
+            let session_id = body["sessionID"].as_str().unwrap_or("").trim().to_string();
+            if session_id.is_empty() {
+                return send(req, 400, json!({ "ok": false, "message": "sessionID is required" }));
+            }
+            // The watcher owns the pending set and the rotation lock, so this
+            // only hands it a chat: a limit the app saw while the event stream
+            // was down (Android froze the process, or the stream was
+            // reconnecting) is recovered by the same path as a live event,
+            // never by a second rotator in the UI.
+            let accepted = watch::request_limit_recovery(&session_id);
+            send(
+                req,
+                200,
+                json!({ "ok": true, "accepted": accepted, "sessionID": session_id }),
+            )
+        }
         ("POST", "/stop") => {
             cancel_rotation();
             let holder = force_unlock(None).unwrap_or(json!(""));
@@ -501,5 +583,194 @@ fn main() {
     for request in server.incoming_requests() {
         let ctx = ctx.clone();
         std::thread::spawn(move || dispatch(request, &ctx));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Read;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[derive(Clone, Debug)]
+    struct Seen {
+        method: String,
+        url: String,
+        auth: String,
+        body: String,
+    }
+
+    /// A sidecar-shaped HTTP server: enough of the engine's API for the resume
+    /// path, and a log of everything asked of it.
+    struct MockSidecar {
+        port: u16,
+        stop: Arc<AtomicBool>,
+        seen: Arc<Mutex<Vec<Seen>>>,
+        handle: Option<std::thread::JoinHandle<()>>,
+    }
+
+    impl MockSidecar {
+        fn start() -> MockSidecar {
+            let server = tiny_http::Server::http(("127.0.0.1", 0)).expect("mock sidecar");
+            let port = server.server_addr().to_ip().expect("loopback address").port();
+            let stop = Arc::new(AtomicBool::new(false));
+            let seen = Arc::new(Mutex::new(Vec::new()));
+            let stop_thread = Arc::clone(&stop);
+            let seen_thread = Arc::clone(&seen);
+            let handle = std::thread::spawn(move || {
+                while !stop_thread.load(Ordering::SeqCst) {
+                    let mut request = match server.recv_timeout(Duration::from_millis(100)) {
+                        Ok(Some(request)) => request,
+                        Ok(None) => continue,
+                        Err(_) => break,
+                    };
+                    let method = request.method().as_str().to_string();
+                    let url = request.url().to_string();
+                    let auth = request
+                        .headers()
+                        .iter()
+                        .find(|h| h.field.equiv("Authorization"))
+                        .map(|h| h.value.as_str().to_string())
+                        .unwrap_or_default();
+                    let mut body = String::new();
+                    let _ = request.as_reader().take(1 << 20).read_to_string(&mut body);
+                    seen_thread
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .push(Seen { method, url: url.clone(), auth, body });
+                    let payload = if url.contains("/synthetic") {
+                        r#"{"data":{"id":"msg_continue"}}"#
+                    } else if url.contains("/message") {
+                        r#"{"data":[]}"#
+                    } else {
+                        r#"{"data":{"id":"ses_probe"}}"#
+                    };
+                    let response = tiny_http::Response::from_string(payload).with_header(
+                        tiny_http::Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..])
+                            .expect("static header"),
+                    );
+                    let _ = request.respond(response);
+                }
+            });
+            MockSidecar { port, stop, seen, handle: Some(handle) }
+        }
+
+        fn url(&self) -> String {
+            format!("http://127.0.0.1:{}", self.port)
+        }
+
+        fn requests(&self) -> Vec<Seen> {
+            self.seen
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone()
+        }
+    }
+
+    impl Drop for MockSidecar {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::SeqCst);
+            if let Some(handle) = self.handle.take() {
+                let _ = handle.join();
+            }
+        }
+    }
+
+    /// One process-wide host layout for every test here: `set_host_paths` is a
+    /// plain store, so the tests agree on it instead of racing each other.
+    fn test_home() -> PathBuf {
+        static HOME: OnceLock<PathBuf> = OnceLock::new();
+        HOME.get_or_init(|| {
+            let dir = std::env::temp_dir().join(format!("oc-infinite-test-{}", std::process::id()));
+            for sub in [".config/OpenCode", ".local/share/OpenCode", ".local/state/opencode-infinite"] {
+                let _ = std::fs::create_dir_all(dir.join(sub));
+            }
+            host::set_host_paths(HostPaths {
+                user_data_dir: Some(dir.join(".config").join("OpenCode")),
+                data_dir: Some(dir.join(".local").join("share").join("OpenCode")),
+                state_dir: Some(dir.join(".local").join("state").join("opencode-infinite")),
+                config_dir: Some(dir.join(".config")),
+                resources_dir: Some(dir.clone()),
+                app_path: Some(dir.clone()),
+            });
+            dir
+        })
+        .clone()
+    }
+
+    #[test]
+    fn a_limit_event_becomes_a_continue_message_for_the_same_chat() {
+        let _ = test_home();
+        let mock = MockSidecar::start();
+        watch::runtime()
+            .block_on(engine::set_options(json!({ "auto": true })))
+            .expect("options");
+        engine::set_sidecar(Some(mock.url()), Some("pw".to_string())).expect("sidecar");
+
+        let block = format!(
+            "data: {{\"type\":\"session.step.failed\",\"created\":{},\"properties\":{{\"sessionID\":\"ses_test\",\"error\":{{\"type\":\"provider.free-limit\",\"message\":\"Free usage limit reached.\"}}}}}}",
+            now_ms()
+        );
+        let detected = engine::limit_session(block).expect("parse the event");
+        assert_eq!(
+            detected.as_str(),
+            Some("ses_test"),
+            "the free-limit event was not recognised"
+        );
+
+        let woke = watch::runtime()
+            .block_on(engine::resume_session("ses_test".to_string()))
+            .expect("resume");
+        assert_eq!(woke.as_bool(), Some(true), "the engine refused the resume");
+
+        let seen = mock.requests();
+        let synthetic = seen
+            .iter()
+            .find(|r| r.method == "POST" && r.url == "/api/session/ses_test/synthetic")
+            .unwrap_or_else(|| panic!("no resume request reached the engine: {seen:?}"));
+        assert!(
+            synthetic.body.contains("Continue the previous request"),
+            "the resume did not ask the model to continue: {}",
+            synthetic.body
+        );
+        assert!(
+            synthetic.body.contains("\"autoResume\":true"),
+            "the resume was not marked as automatic: {}",
+            synthetic.body
+        );
+        assert!(
+            synthetic.auth.starts_with("Basic "),
+            "the resume did not carry the engine's credential: {seen:?}"
+        );
+    }
+
+    #[test]
+    fn the_curl_shim_honours_output_and_write_out() {
+        let _ = test_home();
+        let mock = MockSidecar::start();
+        let body_file = std::env::temp_dir().join(format!("oc-curl-out-{}", std::process::id()));
+
+        let mut args: Vec<String> = vec![
+            "-s".into(),
+            "-m".into(),
+            "5".into(),
+            "-o".into(),
+            body_file.to_string_lossy().into_owned(),
+            "-w".into(),
+            "%{http_code}".into(),
+        ];
+        args.push(mock.url());
+        let out = curl_fetch(&args).expect("a 200 is not an error");
+        assert_eq!(out.status, 200);
+        assert!(out.went_to_output, "the body was not sent to -o");
+        assert_eq!(out.write_out.as_deref(), Some("200"));
+        let written = std::fs::read_to_string(&body_file).expect("the body file");
+        assert_eq!(written, r#"{"data":{"id":"ses_probe"}}"#);
+        let _ = std::fs::remove_file(&body_file);
+
+        let plain: Vec<String> = vec!["-s".into(), mock.url()];
+        let out = curl_fetch(&plain).expect("a body read");
+        assert!(!out.went_to_output);
+        assert!(out.body.contains("ses_probe"));
     }
 }

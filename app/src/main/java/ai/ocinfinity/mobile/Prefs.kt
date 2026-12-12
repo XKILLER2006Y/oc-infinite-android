@@ -153,6 +153,33 @@ class Prefs(context: Context) {
             sp.edit().putBoolean("dynamicColor", value).apply()
         }
 
+    /**
+     * Session+message keys already handed to the route engine for recovery, with
+     * the time of the request. SharedPreferences, not memory: a chat that filled
+     * an hour before the app was killed is still the chat on screen when it comes
+     * back, and it must not trigger a fresh rotation on every reopen.
+     */
+    fun recoveries(): Map<String, Long> {
+        val raw = sp.getString("recoveries", null) ?: return emptyMap()
+        return try {
+            val o = JSONObject(raw)
+            o.keys().asSequence().mapNotNull { key ->
+                o.optLong(key, 0L).takeIf { it > 0L }?.let { key to it }
+            }.toMap()
+        } catch (e: Exception) {
+            emptyMap()
+        }
+    }
+
+    fun rememberRecovery(key: String, at: Long) {
+        val kept = (recoveries() + (key to at)).entries
+            .sortedByDescending { it.value }
+            .take(24)
+        val o = JSONObject()
+        kept.forEach { (k, v) -> o.put(k, v) }
+        sp.edit().putString("recoveries", o.toString()).apply()
+    }
+
     /** Terminal text size in sp; the screen clamps it to a readable range. */
     var terminalFont: Int
         get() = sp.getInt("terminalFont", 12)

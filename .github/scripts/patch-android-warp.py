@@ -30,6 +30,9 @@ def main() -> int:
     for relative, want in TARGETS.items():
         path = root / relative
         text = path.read_text(encoding="utf-8")
+        if text.count(NEW) == want:
+            print(f"{relative}: already patched")
+            continue
         count = text.count(OLD)
         if count != want:
             print(

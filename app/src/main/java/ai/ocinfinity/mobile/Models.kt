@@ -108,6 +108,7 @@ data class ChatMessage(
     val created: Long,
     val completed: Boolean,
     val error: String?,
+    val errorType: String? = null,
     val cost: Double,
 ) {
     /**
@@ -154,10 +155,12 @@ data class ChatMessage(
                     }
                     val time = o.objOrNull("time")
                     val completed = time != null && time.has("completed") && !time.isNull("completed")
-                    val error = o.objOrNull("error")?.let {
-                it.str("message")?.takeIf { s -> s.isNotBlank() }
-                    ?: it.str("type")?.takeIf { s -> s.isNotBlank() }
-            }
+                    val errorObject = o.objOrNull("error")
+                    val errorType = errorObject?.str("type")?.takeIf { s -> s.isNotBlank() }
+                    val error = errorObject?.let {
+                        it.str("message")?.takeIf { s -> s.isNotBlank() }
+                            ?: it.str("type")?.takeIf { s -> s.isNotBlank() }
+                    }
                     return ChatMessage(
                         id = id,
                         role = Role.Assistant,
@@ -167,6 +170,7 @@ data class ChatMessage(
                         created = created,
                         completed = completed,
                         error = error,
+                        errorType = errorType,
                         cost = o.optDouble("cost", 0.0),
                     )
                 }

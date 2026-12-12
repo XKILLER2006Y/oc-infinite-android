@@ -297,6 +297,16 @@ object InfiniteDaemon {
     /** `POST /new-ip`: rotates the route in use and tests the new address. */
     fun newIp(context: Context): JSONObject = post(context, "/new-ip", JSONObject(), long = true)
 
+    /**
+     * `POST /recover`: hand the watcher a chat that stopped on the free limit.
+     * The endpoint is idempotent for a chat already rotating, and it never
+     * rotates from the UI: the daemon owns the lock, the pending set and the
+     * continue message.
+     */
+    fun recover(context: Context, sessionID: String): Boolean =
+        post(context, "/recover", JSONObject().put("sessionID", sessionID), long = false)
+            .optBoolean("accepted")
+
     /** `POST /options`: merge the given keys into the saved options. */
     fun setOptions(context: Context, patch: JSONObject): JSONObject =
         post(context, "/options", patch, long = false)

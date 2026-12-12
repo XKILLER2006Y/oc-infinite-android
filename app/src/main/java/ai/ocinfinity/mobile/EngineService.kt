@@ -39,6 +39,8 @@ class EngineService : Service() {
     private var backoffMs = 5_000L
     private var nextAttemptAt = 0L
     private var startInFlight = false
+    private var routeCheckAt = 0L
+    private var routeCheckInFlight = false
     private var lastPublished: String? = null
 
     @Volatile
@@ -58,6 +60,8 @@ class EngineService : Service() {
                 if (!startInFlight && SystemClock.elapsedRealtime() >= nextAttemptAt) {
                     startEngine()
                 }
+            } else {
+                checkRouteEngine()
             }
             handler.postDelayed(this, 5_000L)
         }
@@ -133,6 +137,26 @@ class EngineService : Service() {
                 nextAttemptAt = SystemClock.elapsedRealtime() + backoffMs
                 updateNotification()
             }
+        }
+    }
+
+    /**
+     * The route engine is a separate process and owns rotation. If it dies the
+     * engine keeps running, but every free limit from then on is silent. Check
+     * it on the worker - health is a loopback call - and start it again; the
+     * engine's proxy environment already points at the gate, so only the
+     * daemon needs to come back.
+     */
+    private fun checkRouteEngine() {
+        if (routeCheckInFlight || SystemClock.elapsedRealtime() < routeCheckAt) return
+        routeCheckAt = SystemClock.elapsedRealtime() + 30_000L
+        val context = applicationContext
+        routeCheckInFlight = true
+        worker.execute {
+            if (InfiniteDaemon.available(context) && !InfiniteDaemon.health(context)) {
+                InfiniteDaemon.start(context)
+            }
+            handler.post { routeCheckInFlight = false }
         }
     }
 

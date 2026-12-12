@@ -15,8 +15,27 @@ permissions:
   contents: write
 
 jobs:
+  test:
+    # Host tests for the daemon: the continue message it sends after a limit,
+    # and the curl flags the route engine relies on. A release build waits for
+    # this, so a broken recovery path cannot be published as a phone binary.
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Upstream source
+        run: bash .github/scripts/prepare-infinite.sh
+
+      - name: Tests
+        run: cargo test --manifest-path native/oc-infinite/Cargo.toml -- --nocapture
+
   build:
     runs-on: ubuntu-latest
+    needs: test
     timeout-minutes: 90
     strategy:
       fail-fast: false

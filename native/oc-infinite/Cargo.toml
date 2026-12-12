@@ -1,6 +1,6 @@
 [package]
 name = "oc-infinite"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 publish = false
 description = "On-device route rotation for OC Infinite: infinite-core behind a loopback control API."

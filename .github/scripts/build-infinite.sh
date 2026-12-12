@@ -10,7 +10,7 @@
 #
 # usage: build-infinite.sh <aarch64|x86_64> <out-dir>
 # Env:   ANDROID_NDK_LATEST_HOME (or ANDROID_NDK_HOME / ANDROID_HOME/ndk/*)
-#        INFINITE_REF (git ref of the upstream engine; default below)
+#        INFINITE_REF (upstream commit; pinned in prepare-infinite.sh)
 
 set -euo pipefail
 
@@ -20,9 +20,7 @@ out="${2:?out dir is required}"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 upstream="${UPSTREAM_DIR:-$root/native/upstream}"
 wireproxy_src="${WIREPROXY_DIR:-$root/native/wireproxy-src}"
-infinite_ref="${INFINITE_REF:-main}"
 wireproxy_ref="${WIREPROXY_REF:-v1.1.3}"
-upstream_url="https://gitlab.com/jekooo/opencode-infinite.git"
 wireproxy_url="https://github.com/windtf/wireproxy.git"
 
 case "$arch" in
@@ -54,13 +52,7 @@ fi
 toolchain="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
 [ -x "$toolchain/$clang" ] || { echo "missing NDK clang: $toolchain/$clang" >&2; exit 2; }
 
-if [ ! -d "$upstream/opencode-app/crates/infinite-core" ]; then
-  rm -rf "$upstream"
-  mkdir -p "$(dirname "$upstream")"
-  git clone --quiet --depth 1 --branch "$infinite_ref" "$upstream_url" "$upstream"
-fi
-echo "infinite-core at $(git -C "$upstream" rev-parse HEAD) ($infinite_ref)"
-python3 "$root/.github/scripts/patch-android-warp.py" "$upstream"
+bash "$root/.github/scripts/prepare-infinite.sh" "$upstream"
 
 if [ ! -d "$wireproxy_src/cmd/wireproxy" ]; then
   rm -rf "$wireproxy_src"
