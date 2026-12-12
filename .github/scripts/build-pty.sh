@@ -22,10 +22,13 @@ cd "$work"
 # The runtime is Termux' nodejs-lts; the addon must match its
 # NODE_MODULE_VERSION, so read the exact version the phone will run.
 index="https://packages.termux.dev/apt/termux-main/dists/stable/main/binary-$arch/Packages"
-version="$(curl -fsSL "$index" | awk '
+# Download first: awk exits at the first match, and a pipe would make curl
+# report a write failure (exit 23) instead of a version.
+curl -fsSL -o termux-packages "$index"
+version="$(awk '
   /^Package: nodejs-lts$/ { found=1; next }
   found && /^Version:/ { print $2; exit }
-' | cut -d- -f1)"
+' termux-packages | cut -d- -f1)"
 if [ -z "${version:-}" ]; then
   echo "could not read nodejs-lts from Termux; falling back to the runner's node"
   version="$(node -p 'process.versions.node')"
