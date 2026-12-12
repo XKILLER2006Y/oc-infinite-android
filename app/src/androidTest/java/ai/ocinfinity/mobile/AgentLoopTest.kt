@@ -68,6 +68,7 @@ class AgentLoopTest {
         runCatching { EngineService.stop(context) }
         EngineRuntime.stop()
         provider.close()
+        runCatching { Prefs(context).setProviderKey(SENTINEL_KEY, "") }
         config.delete()
         config.parentFile?.delete()
         File(context.filesDir, ".config").delete()
@@ -109,6 +110,48 @@ class AgentLoopTest {
         assertTrue("tool did not settle: $messages", messages.contains("\"status\":\"completed\""))
         assertTrue("no final assistant text: $messages", messages.contains("OC_LOOP_DONE"))
         assertTrue("provider never received the tool result (${provider.requests.get()} requests)", provider.requests.get() >= 2)
+    }
+
+    /**
+     * ENG-01, end to end: a provider key and the engine's own password sit in
+     * the engine's environment. The model asks the shell tool to print the
+     * environment, and neither may appear in the result. Without the engine
+     * patch this test is red, which is the point.
+     */
+    @Test
+    fun shellToolDoesNotInheritTheEnginesCredentials() {
+        assumeTrue("embedded Node runtime not staged in this build", EngineRuntime.available(context))
+        val sentinel = "sk-ant-sentinel-9f3a7c"
+        Prefs(context).setProviderKey(SENTINEL_KEY, sentinel)
+        provider.command = "env"
+
+        val started = EngineRuntime.start(context)
+        assertTrue("engine failed to start: ${EngineRuntime.lastError}", started.isSuccess)
+        waitFor("/api/info")
+        waitUntil("/api/model", 60_000) { it.contains("mock-model") }
+
+        val sessionID = createSession()
+        val stopApprover = startApprover(sessionID)
+        val prompt = request(
+            "/api/session/$sessionID/prompt",
+            "POST",
+            JSONObject().put("text", "Print the environment.").toString(),
+        )
+        assertTrue("prompt rejected: ${prompt.second.take(400)}", prompt.first == 200)
+        runCatching { request("/api/experimental/session/$sessionID/wait", "POST", "{}") }
+
+        val messages = waitUntil("/api/session/$sessionID/message?limit=50&order=asc", 120_000) {
+            it.contains("OC_LOOP_DONE")
+        }
+        stopApprover()
+        Log.i(TAG, "env messages: ${messages.take(2000)}")
+
+        assertTrue("the shell tool never printed the environment: $messages", messages.contains("PATH="))
+        assertTrue("the provider key reached the agent's shell", !messages.contains(sentinel))
+        assertTrue(
+            "the engine password reached the agent's shell",
+            !messages.contains(Prefs(context).localToken),
+        )
     }
 
     private fun createSession(): String {
@@ -226,6 +269,10 @@ class AgentLoopTest {
         private val open = AtomicBoolean(true)
         val requests = AtomicInteger(0)
 
+        /** The command the mock model asks the shell tool to run. */
+        @Volatile
+        var command: String = "echo oc-loop-ok"
+
         val port: Int get() = socket.localPort
 
         fun start() {
@@ -297,7 +344,10 @@ class AgentLoopTest {
                                                 "function",
                                                 JSONObject()
                                                     .put("name", "shell")
-                                                    .put("arguments", "{\"command\":\"echo oc-loop-ok\"}"),
+                                                    .put(
+                                                        "arguments",
+                                                        JSONObject().put("command", command).toString(),
+                                                    ),
                                             ),
                                     ),
                                 ),
@@ -381,5 +431,6 @@ class AgentLoopTest {
 
     companion object {
         private const val TAG = "AgentLoopTest"
+        private const val SENTINEL_KEY = "ANTHROPIC_API_KEY"
     }
 }
