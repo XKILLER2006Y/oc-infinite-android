@@ -44,6 +44,9 @@ class EngineService : Service() {
     @Volatile
     private var statusText = "Starting"
 
+    @Volatile
+    private var stopping = false
+
     private val watchdog = object : Runnable {
         override fun run() {
             if (!watching) return
@@ -73,6 +76,7 @@ class EngineService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            stopping = true
             watching = false
             handler.removeCallbacks(watchdog)
             notifier.stop()
@@ -85,6 +89,7 @@ class EngineService : Service() {
         startInForeground()
         // Also runs for a system restart (null intent) so a killed process
         // brings its engine back instead of leaving a dead notification.
+        stopping = false
         watching = true
         if (!startInFlight) startEngine()
 
@@ -114,6 +119,9 @@ class EngineService : Service() {
             val result = EngineRuntime.start(this)
             handler.post {
                 startInFlight = false
+                // The user asked to stop while this start was queued. The stop
+                // below still runs, but do not flash the notification back on.
+                if (stopping) return@post
                 if (result.isSuccess) {
                     backoffMs = 5_000L
                     statusText = "Running"

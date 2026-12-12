@@ -66,6 +66,33 @@ class EngineUpdaterTest {
     }
 
     @Test
+    fun `only the arm64 asset is an installable engine`() {
+        val json = """
+            [{"tag_name":"engine-v9.9.9","assets":[
+              {"name":"oc-engine-android-x86_64.tar.gz","browser_download_url":"https://x","size":1},
+              {"name":"oc-engine-android-arm64.tar.gz.sha256","browser_download_url":"https://y","size":1}
+            ]}]
+        """.trimIndent()
+        assertTrue(EngineUpdater.releases(json).isEmpty())
+    }
+
+    @Test
+    fun `a failed boot can put the old bundle back`() {
+        val root = File.createTempFile("engine-swap", null).apply { delete(); mkdirs() }
+        val dir = File(root, "engine").apply { mkdirs(); File(this, "opencode.mjs").writeText("old") }
+        val stage = File(root, "engine.stage").apply { mkdirs(); File(this, "opencode.mjs").writeText("new") }
+        val aside = File(root, "engine.old")
+
+        assertTrue(EngineUpdater.swapIn(dir, stage, aside))
+        assertEquals("new", File(dir, "opencode.mjs").readText())
+        assertEquals("old", File(aside, "opencode.mjs").readText())
+
+        assertTrue(EngineUpdater.restore(dir, aside))
+        assertEquals("old", File(dir, "opencode.mjs").readText())
+        root.deleteRecursively()
+    }
+
+    @Test
     fun `tar gz round trips a bundle`() {
         val target = tempDir()
         val payload = "console.log('engine')".toByteArray()
