@@ -10,7 +10,7 @@ The APK carries its own Node runtime (Termux's bionic build, repackaged as Andro
 - Chat: streaming replies, reasoning blocks, tool cards with input/output, cost per message
 - Long transcripts: the newest page loads first, and scrolling to the top pulls the previous page with the scroll position held (`Api.messagesPage`, `ApiInputTest`)
 - Agent loop: proven on the emulator with a mock provider - prompt, model streams a `shell` call, bash runs it, the result goes back to the model, the final answer lands, session idles `succeeded` (`AgentLoopTest`)
-- Terminal: a real shell over the engine's PTY service, backed by an NDK build of `node-pty` for bionic that ships inside the engine bundle (`PtyTest`)
+- Terminal: a real shell over the engine's PTY service, backed by an NDK build of `node-pty` for bionic that ships inside the engine bundle (`PtyTest`). It paints a cell grid, not a transcript: cursor addressing, scroll regions, the alternate screen, 256/true colour, wide characters and DEC line drawing, so `vim`, `htop` and `top` render (`TerminalModelTest`, `TerminalFlowTest`)
 - Background: "reply ready" and "permission needed" notifications while the app is away; tapping opens that session (`EngineNotifier`, `NotificationTest`)
 - Permissions: allow once / always / reject, inline above the composer
 - Models and agents: browse and switch per session
@@ -88,9 +88,11 @@ reads the `nodejs-lts` version Termux ships, compiles `pty.cc` with the NDK for
 arm64 and x86_64, and places it at the asset path the CLI entry expects.
 `@parcel/watcher`, `photon` and `ffi-rs` still have no bionic builds, so they are
 stripped from the bundle and loaded lazily; the server, chat, sessions, tools and
-permissions work without them. The terminal renders readable line text (escape
-sequences are stripped, `\r` rewrites and backspace are folded) rather than
-emulating a full VT screen, so a curses UI will look rough.
+permissions work without them. The terminal interprets the VT stream the way
+xterm does for everything a shell or TUI uses: cursor addressing, erase, scroll
+regions, insert/delete, alternate screen, SGR colour, DEC line drawing and wide
+characters. It is not a pixel-perfect emulator: sixel, kitty graphics, mouse
+reporting and true double-width edge cases are out of scope.
 
 The builtin `opencode` provider's free tier is rate-limited per address, so the
 hosted-provider device test reports "skipped" with the provider's own message

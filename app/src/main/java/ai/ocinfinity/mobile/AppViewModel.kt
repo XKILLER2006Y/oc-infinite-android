@@ -54,7 +54,7 @@ data class UiState(
     val engineUpdateBusy: Boolean = false,
     val engineUpdating: Boolean = false,
     val terminalOpen: Boolean = false,
-    val terminalText: String = "",
+    val terminalRevision: Long = 0L,
     val terminalConnected: Boolean = false,
     val terminalError: String? = null,
     val providerKeys: Map<String, String> = emptyMap(),
@@ -944,25 +944,33 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- terminal ----
 
+    /** The PTY's screen. Mutated on the main thread; Compose repaints on revision. */
+    val terminalModel = TerminalModel()
+    private var terminal: EngineTerminal? = null
+
     fun openTerminal() {
         val api = api ?: run {
             toast("Connect to the engine first")
             return
         }
         terminal?.close()
+        terminalModel.reset()
         ui = ui.copy(
             terminalOpen = true,
-            terminalText = "",
+            terminalRevision = terminalModel.revision,
             terminalConnected = false,
             terminalError = null,
         )
         val directory = prefs.workdir.takeIf { it.isNotBlank() }
-        terminal = EngineTerminal(
+        val engine = EngineTerminal(
             api = api,
             directory = directory,
             onText = { chunk ->
                 viewModelScope.launch {
-                    ui = ui.copy(terminalText = TerminalText.append(ui.terminalText, chunk))
+                    terminalModel.feed(chunk)
+                    val reply = terminalModel.takeResponses()
+                    if (reply.isNotEmpty()) terminal?.send(reply)
+                    ui = ui.copy(terminalRevision = terminalModel.revision)
                 }
             },
             onState = { connected, error ->
@@ -970,7 +978,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     ui = ui.copy(terminalConnected = connected, terminalError = error)
                 }
             },
-        ).also { it.open() }
+        )
+        terminal = engine
+        engine.open()
     }
 
     fun closeTerminal() {
@@ -987,8 +997,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         terminal?.send("\u0003")
     }
 
+    fun terminalResize(cols: Int, rows: Int) {
+        if (cols == terminalModel.cols && rows == terminalModel.rows) return
+        terminalModel.resize(cols, rows)
+        terminal?.resize(cols, rows)
+        ui = ui.copy(terminalRevision = terminalModel.revision)
+    }
+
     fun terminalClear() {
-        ui = ui.copy(terminalText = "")
+        terminalModel.reset()
+        ui = ui.copy(terminalRevision = terminalModel.revision)
     }
 
     fun openInfinite() {

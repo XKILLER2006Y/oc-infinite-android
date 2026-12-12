@@ -22,7 +22,7 @@ class EngineTerminal(
     private val closed = AtomicBoolean(false)
     private var socket: WebSocket? = null
     private var ptyID: String? = null
-    private val pending = StringBuilder()
+    private val utf8 = Utf8Stream()
 
     fun open() {
         Thread({ connect() }, "oc-terminal").apply { isDaemon = true }.start()
@@ -43,14 +43,15 @@ class EngineTerminal(
                 }
 
                 override fun onMessage(webSocket: WebSocket, text: String) {
-                    feed(text)
+                    onText(text)
                 }
 
                 override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
                     val data = bytes.toByteArray()
                     // A 0x00 frame is the server's cursor note, not screen data.
                     if (data.isNotEmpty() && data[0] == 0.toByte()) return
-                    feed(String(data, Charsets.UTF_8))
+                    val text = utf8.feed(data)
+                    if (text.isNotEmpty()) onText(text)
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
@@ -64,14 +65,6 @@ class EngineTerminal(
         } catch (e: Exception) {
             if (!closed.get()) onState(false, e.message ?: "Could not open a terminal")
         }
-    }
-
-    private fun feed(chunk: String) {
-        pending.append(chunk)
-        val (complete, rest) = TerminalText.splitPending(pending.toString())
-        pending.setLength(0)
-        pending.append(rest)
-        if (complete.isNotEmpty()) onText(complete)
     }
 
     fun send(text: String) {

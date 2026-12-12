@@ -117,6 +117,10 @@ Auth is HTTP Basic with username `opencode` and the server password as the passw
   the wrapper, which picks the ABI at runtime.
 - `PtyTest` proves it on the emulator: create a PTY, run bash inside it, exit 0
   and read the file the command wrote.
+- `TerminalModel` interprets the stream xterm-style (CSI cursor/erase/scroll/
+  insert, SGR including 256 and true colour, alternate screen, DEC graphics,
+  wide cells, DSR/DA replies), and `TerminalFlowTest` proves it over the real
+  socket: the engine clears the screen and paints `OC_VT_OK` on row 0.
 - `@parcel/watcher`, `photon` and `ffi-rs` still have no bionic builds and stay
   lazy/absent.
 
@@ -132,8 +136,9 @@ Auth is HTTP Basic with username `opencode` and the server password as the passw
 - `@parcel/watcher`, `photon` and `ffi-rs` have no bionic builds. Chat, sessions,
   tools, permissions and the terminal work; features that need those addons fall
   back or fail soft.
-- The terminal is line-oriented: escape sequences are stripped and `\r` rewrites
-  are folded, but it is not a full VT emulator, so curses UIs render poorly.
+- The terminal is not a pixel-perfect VT: sixel/kitty graphics, mouse reporting
+  and a few double-width edge cases are out of scope. Text, cursor addressing,
+  colours, scroll regions, the alternate screen and full-screen TUIs work.
 - The engine is a child of the app process. If Android kills the process, the
   foreground service restarts it; the port and sessions recover from disk.
 - Provider keys are environment variables read at engine start, so a change
@@ -173,7 +178,7 @@ Local builds are possible with JDK 17, Android SDK 36 and Gradle 8.14.3, but the
 
 | Layer | What runs | Where |
 |---|---|---|
-| Pure logic | `ApiInputTest`, `ModelsTest`, `NotifyPolicyTest`, `TerminalTextTest`, `EngineUpdaterTest`, `TarGz`, `FmtTest`, `EngineEnvTest` | `gradle :app:testDebugUnitTest` in CI |
+| Pure logic | `ApiInputTest`, `ModelsTest`, `NotifyPolicyTest`, `TerminalModelTest`, `TerminalRunsTest`, `Utf8StreamTest`, `EngineUpdaterTest`, `TarGz`, `FmtTest`, `EngineEnvTest` | `gradle :app:testDebugUnitTest` in CI |
 | Compilation | Kotlin + resource merge + DEX | `gradle :app:assembleDebug` in CI |
 | APK content | runtime libs, `assets/engine/opencode.mjs`, `assets/engine/pty/*/pty.node`, `assets/cacert.pem` | `android.yml` |
 | UI on a device | `ConnectScreenTest` (hero, engine card, loopback, controls) + screenshot | `device.yml` on an API 34 emulator |
@@ -181,7 +186,7 @@ Local builds are possible with JDK 17, Android SDK 36 and Gradle 8.14.3, but the
 | Agent loop | `AgentLoopTest`: mock provider -> shell tool -> tool result -> final answer | `device.yml` |
 | Storage | `StorageTest`: all-files appop, engine writes into `/sdcard/Download` through its shell | `device.yml` |
 | Notifications | `NotificationTest`: the reply and permission channels actually post | `device.yml` |
-| Terminal | `PtyTest`: bionic addon loads, `forkpty` runs bash, exit code 0, file written | `device.yml` |
+| Terminal | `PtyTest`: bionic addon loads, `forkpty` runs bash, exit code 0, file written. `TerminalFlowTest`: the screen model receives the engine's clear+home sequence and paints the text | `device.yml` |
 | Hosted provider | `RealProviderTest`: builtin `opencode` free model answers on device; skips when the free tier is exhausted | `device.yml` |
 | Engine bundle | `node opencode.mjs --version` / `--help` after stripping, then a boot that answers HTTP | `engine.yml` |
 
