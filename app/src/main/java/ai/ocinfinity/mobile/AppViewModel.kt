@@ -108,6 +108,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var api: Api? = null
     private var eventsCall: Call? = null
     private var streamGeneration = 0
+    private var sessionsGeneration = 0
     private var chatDebounce: Job? = null
     private var chatRequest = 0
     private var chatDone: String? = null
@@ -527,12 +528,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refreshSessions(showLoading: Boolean = true) {
         val api = api ?: return
+        // A slow request for an older query must not overwrite a newer answer.
+        val generation = ++sessionsGeneration
+        val query = ui.search
         if (showLoading) ui = ui.copy(sessionsLoading = true, sessionsError = null)
         viewModelScope.launch {
             try {
-                val list = withContext(Dispatchers.IO) { api.sessions(ui.search, 80) }
+                val list = withContext(Dispatchers.IO) { api.sessions(query, 80) }
+                if (generation != sessionsGeneration) return@launch
                 ui = ui.copy(sessions = list, sessionsLoading = false, sessionsError = null)
             } catch (e: Exception) {
+                if (generation != sessionsGeneration) return@launch
                 ui = ui.copy(sessionsLoading = false, sessionsError = e.message ?: "Could not load sessions")
             }
         }
