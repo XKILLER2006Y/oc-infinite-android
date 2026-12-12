@@ -52,6 +52,7 @@ and kept in `Prefs.infiniteToken`.
 | GET | `/state` | mode, exit IP, auto/autoRoute/rotateForever, rotating, note |
 | POST | `/mode` | `{"mode":"AUTO\|WARP\|PSIPHON\|LANTERN\|TOR\|PROXY\|SOCKS\|NONE"}` |
 | POST | `/new-ip` | rotate the route in use and test the new address |
+| POST | `/recover` | `{"sessionID":"..."}` - hand a chat that stopped on the free limit to the watcher |
 | POST | `/options` | merge keys into `infinite.json` (`autoRoute`, `rotateForever`, ...) |
 | POST | `/stop` | cancel a rotation or a switch in flight |
 | POST | `/shutdown` | stop children and exit |
@@ -68,7 +69,35 @@ $HOME/bin/curl -> /data/app/.../lib/arm64/liboc_infinite_exec.so
 A script would not work: Android 10+ refuses to exec a file in the app's data
 directory. The symlink target is in the native library directory, which is
 allowed. The daemon sees the name it was called by (`curl`) and answers
-`-s -m N [-x proxy] URL` with reqwest, then exits.
+`-s -m N [-x proxy] [-o path] [-w format] [-f] URL` with reqwest, then exits.
+`-o`, `-w %{http_code}` and `-f` are part of the contract, not decoration:
+`proxy_works` reads only the status line while sending the body to
+`/dev/null`.
+
+## The daemon is supervised
+
+The engine is a child of the app process and is kept alive by a foreground
+service. The daemon is a second child, and it is the one that owns rotation, so
+the service checks it too: every 30 seconds, on the worker thread, a health call
+to `127.0.0.1:18121`. If the daemon died while Node kept running, it is started
+again and the engine is left alone - its proxy environment already points at
+the gate.
+
+## A limit the app missed
+
+The watcher only acts on a live event. Android can freeze or kill the whole app
+process, and the daemon with it, so the free-limit failure can be in the chat
+before the watcher is back. On every transcript refresh the app then looks at
+the newest message: if it is an assistant message with error type
+`provider.free-limit` (or the engine's "Free usage limit reached" text), Auto
+is on, the failure is under 30 minutes old, and this message has not been handed
+over in the last 30 minutes, the app calls `POST /recover`.
+
+The endpoint does not rotate anything itself. It gives the session to the
+running watcher, which inserts it into the same pending set a stream event uses;
+the watcher holds the lock, changes the route and posts the continue message.
+The hand-over record is kept in SharedPreferences, so a restart does not rotate
+for the same failure again.
 
 ## The WARP tunnel
 
@@ -94,7 +123,8 @@ resolves names inside itself.
 
 `.github/workflows/infinite.yml` → `.github/scripts/build-infinite.sh`:
 
-1. clones `opencode-infinite` at `INFINITE_REF` (pinned in the script);
+1. checks out `opencode-infinite` at the commit pinned in
+   `.github/scripts/prepare-infinite.sh` (the host tests use the same script);
 2. applies the Android tunnel-name patch;
 3. cross-compiles `native/oc-infinite` with the NDK (both ABIs);
 4. builds `wireproxy` v1.1.3 with `CGO_ENABLED=0 GOOS=linux` for the same arch;

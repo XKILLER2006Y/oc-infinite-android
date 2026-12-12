@@ -7,7 +7,26 @@ the marker above and asks GitHub for each run's conclusion, so a note cannot cit
 a run that failed or never happened. Historical failures stay in prose, where
 they belong: a red run and the fix it forced are part of the record.
 
-## 1.8.0 — the route engine on the phone
+## 1.8.1 - recovery when the app missed the event
+
+The 1.8.0 watcher recovered a free limit only while it was reading a live
+event. Android can freeze or kill the app process and the daemon with it,
+leaving the failed step on the last message with nothing left to act on it.
+1.8.1 adds `POST /recover` to the daemon, an app-side check for the typed
+`provider.free-limit` message (once per 30 minutes, only when Auto is on and
+the failure is under 30 minutes old), a 30-second daemon health check in the
+engine service, and host tests for the resume contract. The same tests caught
+the curl shim completing `-w %{http_code}` too late for the status-only checks
+PROXY and SOCKS use.
+
+| Run | Commit / tag | Result |
+|---|---|---|
+| [48996412020](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48996412020) | `86ce0b6` | success - unit tests, including the recovery rule and `error.type` parsing, and both APKs |
+| [48996419359](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48996419359) | `86ce0b6` | **failure** - host test: `curl_fetch` returned the raw `%{http_code}` because the substitution lived in the shim |
+| [48996825147](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48996825147) | `8f777b2` | success - host tests and both ABI daemon builds; the write-out is completed inside the tested fetch |
+| [48997255931](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48997255931) | `infinite-v0.1.1` | success - host tests, both ABI builds, published the route engine assets |
+
+## 1.8.0 - the route engine on the phone
 
 1.7.1 could not rotate anything: the engine bundle had no Infinite code in it.
 The rotation lives in the desktop's Electron main process and in `infinite-rs`,

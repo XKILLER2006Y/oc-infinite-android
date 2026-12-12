@@ -32,6 +32,7 @@ Results for 1.7.1 on a OnePlus 11R:
 | Agent loop | Add a provider key, ask for a shell command. Permission prompt appears, result returns, answer streams |
 | Terminal | Run `ls`, then `vim` or `htop`, resize with the keyboard, scroll back, copy the transcript. No corrupted rows after resize |
 | Route rotation | Settings -> Model providers as usual, then Infinite: pick **WARP**, wait for "connected" and an exit IP; tap **New IP**, confirm the address changes and a chat still answers. Then force a free-limit answer and confirm the engine changes the route and resumes the same chat. Phone-side, with no PC attached |
+| Limit after a freeze | With Auto on and a free model, send a prompt, background the app until the limit lands, then reopen. The chat continues on its own: a new exit IP, the continue message, no tap. Force-stop the app first and repeat; the service should bring the daemon back |
 | Route modes | Switch Auto, WARP and None. The engine stays connected across each switch (the gate holds requests), and None goes direct |
 | Background | Send a long prompt, lock the screen for five minutes. Notification arrives; tapping opens that session. Engine still answers afterwards |
 | Battery | Engine idle, screen off, one hour. Record the percentage drop; expect low single digits with the exemption granted |
