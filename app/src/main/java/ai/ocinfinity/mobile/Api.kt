@@ -428,7 +428,9 @@ class Api(val config: ServerConfig) {
             } else {
                 authority.substringBefore(':')
             }
-            if (host == "localhost" || host.endsWith(".localhost")) return true
+            if (host == "localhost") return true
+            // Do not accept "*.localhost": the resolver may not honour RFC 6761,
+            // and treating a DNS name as loopback would hand it the local token.
             if (host == "::1" || host == "0:0:0:0:0:0:0:1" || host == "0::1") return true
             // All of 127.0.0.0/8 is loopback, not only 127.0.0.1.
             val parts = host.split('.')

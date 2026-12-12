@@ -36,7 +36,9 @@ class ApiInputTest {
         assertTrue(Api.isLoopback("http://localhost:4096"))
         assertTrue(Api.isLoopback("http://[::1]:4096"))
         assertTrue(!Api.isLoopback("192.168.1.9:4096"))
-        assertTrue(!Api.isLoopback("http://127.0.0.10:4096"))
+        assertTrue(Api.isLoopback("http://127.0.0.10:4096"))
+        assertTrue(!Api.isLoopback("http://128.0.0.1:4096"))
+        assertTrue(!Api.isLoopback("http://dev.localhost:4096"))
     }
 
     @Test

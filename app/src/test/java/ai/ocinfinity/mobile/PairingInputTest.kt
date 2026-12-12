@@ -29,7 +29,7 @@ class PairingInputTest {
         assertTrue(Api.isLoopback("http://127.0.0.2:4096"))
         assertTrue(Api.isLoopback("HTTP://LOCALHOST:4096"))
         assertTrue(Api.isLoopback("http://[0:0:0:0:0:0:0:1]:4096"))
-        assertTrue(Api.isLoopback("http://dev.localhost"))
+        assertFalse(Api.isLoopback("http://dev.localhost"))
         assertFalse(Api.isLoopback("http://192.168.1.9:4096"))
     }
 
