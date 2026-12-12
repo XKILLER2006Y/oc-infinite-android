@@ -117,9 +117,8 @@ jobs:
           # root, so the package it expects has to exist there. This stub hands
           # control to the wrapper above, which picks the bionic build.
           mkdir -p "dist-node/assets/@lydell/node-pty-linux-arm64/lib"
-          cat > "dist-node/assets/@lydell/node-pty-linux-arm64/lib/index.js" <<'JS'
-module.exports = require("../../../../pty/index.js")
-JS
+          printf '%s\n' 'module.exports = require("../../../../pty/index.js")' \
+            > "dist-node/assets/@lydell/node-pty-linux-arm64/lib/index.js"
           test -f "dist-node/assets/@lydell/node-pty-linux-arm64/lib/index.js"
           mkdir -p "$GITHUB_WORKSPACE/out"
           tar -czf "$GITHUB_WORKSPACE/out/oc-engine-android-arm64.tar.gz" -C dist-node .
