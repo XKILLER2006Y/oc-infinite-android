@@ -19,6 +19,7 @@ The APK carries its own Node runtime (Termux's bionic build, repackaged as Andro
 - Attachments: images downscaled and sent as data URLs (max 20 MB per the server rule)
 - Voice: system speech recognizer
 - Engine: start, stop, restart, probe, foreground-service lifetime, crash watchdog with backoff, in-app log tail
+- Engine hardening: the agent's shell does not inherit provider keys or `OPENCODE_PASSWORD`, `engine.log` stays under 2 MB while the engine runs, and releases carry a stable project signature (`AgentLoopTest`, `EngineLogTest`)
 - Toolchain: bundled bash, ripgrep and git, with a status row and a one-tap diagnostics bundle in Settings
 - Connection: embedded `127.0.0.1:4096`, LAN server with token, or pairing link
 
@@ -29,6 +30,10 @@ The APK carries its own Node runtime (Termux's bionic build, repackaged as Andro
    (`app-release.apk`; `app-release-x86_64.apk` is the emulator split)
 2. Allow install from unknown sources.
 3. Install **OC Infinite**.
+
+Updating from 1.7.0 or earlier needs one uninstall first: those builds were
+debug-signed and Android refuses a signature change in place. From 1.7.1 on,
+releases carry the same project key and install straight over each other.
 
 ## Run the engine
 
@@ -75,11 +80,13 @@ Every build runs on GitHub Actions. Nothing compiles on your machine.
   engine answers `/api/info`, lists sessions, creates one), `ShippedToolsTest`
   (bash, ripgrep and git execute on bionic) and `AgentLoopTest` (mock
   OpenAI-compatible provider, a real `shell` tool round trip, a final answer);
-  screenshots and logcat kept as evidence.
+  screenshots and logcat kept as evidence. Runs on main pushes and, through
+  `device-tag.yml`, on every `app-*` tag so a release commit proves itself.
 - `runtime.yml` — rebuilds the Node runtime from Termux packages; tag `runtime-*`
   publishes it.
-- `engine.yml` — builds the engine bundle from upstream, smoke-boots it, then
-  publishes `engine-*`.
+- `engine.yml` - builds the engine bundle from upstream, strips credentials from
+  the environment agent commands inherit, smoke-boots it, then publishes
+  `engine-*`.
 
 ## Honest limits
 

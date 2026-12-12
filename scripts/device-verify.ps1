@@ -110,8 +110,8 @@ Write-Host "app installed: $($appInstall.Trim())"
 
 $testInstall = & $script:adb @device install -r -t $testApk.FullName 2>&1 | Out-String
 if ($LASTEXITCODE -ne 0 -and $testInstall -match 'UPDATE_INCOMPATIBLE') {
-    # Every CI run signs with a fresh debug keystore, so the previous test
-    # package is never upgrade-compatible.
+    # The instrumentation APK is debug-signed by whichever machine built it, so
+    # an emulator carrying an older one can refuse the upgrade.
     & $script:adb @device uninstall $testPackage 2>&1 | Out-Null
     $testInstall = & $script:adb @device install -r -t $testApk.FullName 2>&1 | Out-String
 }
