@@ -70,7 +70,7 @@ jobs:
             adb shell pidof ai.ocinfinity.mobile > screenshots/pid.txt || true
             adb shell wm size >> screenshots/pid.txt
             # The engine boot test logs the real /api/info payload here.
-            grep -E "EngineBootTest|ShippedToolsTest|opencode" screenshots/logcat.txt > screenshots/engine-boot.txt || true
+            grep -E "EngineBootTest|ShippedToolsTest|AgentLoopTest|opencode" screenshots/logcat.txt > screenshots/engine-boot.txt || true
             exit $tests
 
       - uses: actions/upload-artifact@v4
