@@ -64,7 +64,7 @@ class ApiInputTest {
     @Test
     fun `session query hides archived sessions and keeps search`() {
         assertEquals("limit=80&order=desc&archived=false", Api.sessionsQuery(80, null))
-        assertEquals("limit=500&order=desc&archived=false", Api.sessionsQuery(500, ""))
+        assertEquals("limit=200&order=desc&archived=false", Api.sessionsQuery(500, ""))
         assertTrue(Api.sessionsQuery(20, "fix build").endsWith("&search=fix+build"))
     }
 }

@@ -46,6 +46,11 @@ jobs:
       - name: Unit tests
         run: gradle :app:testDebugUnitTest --stacktrace --no-daemon
 
+      # Compiles the on-device tests with the fast workflow, so a typo in a
+      # device test fails in minutes instead of only in the emulator job.
+      - name: Compile device tests
+        run: gradle :app:assembleDebugAndroidTest --stacktrace --no-daemon
+
       # The APK carries its own Node runtime and engine bundle, both fetched
       # from release assets so they never sit in git history.
       - name: Stage engine + runtime
