@@ -53,7 +53,7 @@ toolchain="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
 cxx="$toolchain/${triple}26-clang++"
 [ -x "$cxx" ] || { echo "no compiler at $cxx"; exit 1; }
 
-"$cxx" -shared -fPIC -O2 -std=gnu++17 \
+"$cxx" -shared -fPIC -O2 -std=gnu++20 \
   -include assert.h \
   -I"$headers" -I"$work/node_modules/nan" \
   -DNODE_GYP_MODULE_NAME=pty -DUSING_UV_SHARED=1 -DUSING_V8_SHARED=1 \
