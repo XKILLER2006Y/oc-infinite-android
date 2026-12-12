@@ -30,6 +30,8 @@ Results for 1.7.1 on a OnePlus 11R:
 | Dark and light | Both themes render readable text; no white flash when opening a sheet |
 | Agent loop | Add a provider key, ask for a shell command. Permission prompt appears, result returns, answer streams |
 | Terminal | Run `ls`, then `vim` or `htop`, resize with the keyboard, scroll back, copy the transcript. No corrupted rows after resize |
+| Route rotation | Settings -> Model providers as usual, then Infinite: pick **WARP**, wait for "connected" and an exit IP; tap **New IP**, confirm the address changes and a chat still answers. Then force a free-limit answer and confirm the engine changes the route and resumes the same chat. Phone-side, with no PC attached |
+| Route modes | Switch Auto, WARP and None. The engine stays connected across each switch (the gate holds requests), and None goes direct |
 | Background | Send a long prompt, lock the screen for five minutes. Notification arrives; tapping opens that session. Engine still answers afterwards |
 | Battery | Engine idle, screen off, one hour. Record the percentage drop; expect low single digits with the exemption granted |
 | Storage | Browse a 200 MB folder, run a long session, then check app storage growth is bounded and `engine.log` is at most 2 MB |
