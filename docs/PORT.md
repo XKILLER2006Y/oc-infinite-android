@@ -125,8 +125,30 @@ Auth is HTTP Basic with username `opencode` and the server password as the passw
   photon is WASM and ships. [`NATIVE-ADDONS.md`](NATIVE-ADDONS.md) has the
   per-module detail.
 
-**Stage 4 — end state**
-- `infinite-core` as `libinfinite-core.so`, so proxy rotation runs on the phone.
+**Stage 4 - the route engine on the phone** - shipped
+- `infinite-core` is the same crate the desktop app links. It is not a napi
+  addon here: `native/oc-infinite` is a small daemon around it, cross-compiled
+  for both ABIs in `infinite.yml` and shipped as `liboc_infinite_exec.so`.
+- The daemon owns the proxy gate on `127.0.0.1:18120`, restores the saved mode
+  with `prepare_mode()`, and runs the engine's own free-limit watch
+  (`watch::start_background_watch`) against the engine's HTTP API. A limit
+  event rotates the route and resumes the same chat; no PC, no second Node.
+- The engine is started with `HTTP_PROXY` pointing at the gate and
+  `NODE_USE_ENV_PROXY=1`, so a rotation applies to the running process. The
+  gate holds a request while a tunnel restarts and goes direct only in NONE.
+- WARP uses `wireproxy` v1.1.3, rebuilt statically for `linux-{arm64,amd64}`
+  and shipped as `libwireproxy_exec.so`. `.github/scripts/patch-android-warp.py`
+  teaches upstream's tunnel-name branch that Android is Linux.
+- Android has no `curl`, and `infinite-core` checks its exit IP with one. The
+  daemon installs `$HOME/bin/curl` as a symlink to itself (a script in app data
+  cannot be exec'd on Android 10+) and answers those calls with reqwest.
+- The Infinite sheet drives the daemon: Auto, WARP/Psiphon/Lantern/Tor/None,
+  New IP, Stop, auto-rotate and keep-rotating, with the mode, exit IP and the
+  last step. [`INFINITE.md`](INFINITE.md) has the API and the packaging.
+- Still not on the phone: URnetwork, Mullvad/Windscribe clients and the free
+  proxy list. Their desktop implementations spawn binaries or open
+  `keyring` entries that Android does not have; the modes the phone ships are
+  the ones that need no external client.
 - Push notifications are in place for backgrounded replies and permission
   requests; a push service is only needed if the app process is gone entirely.
 - Move the UI onto the shared `session-ui` package if upstream publishes a
@@ -169,6 +191,7 @@ All builds happen in GitHub Actions, on purpose. Nothing is compiled on the deve
 
 ```
 .github/workflows/android.yml    → unit tests + staged engine/runtime + debug/release APKs
+.github/workflows/infinite.yml   infinite-core daemon + wireproxy, per ABI
 .github/workflows/device.yml     → emulator: UI, engine boot, tools, agent loop, storage, notifications, PTY, hosted provider
 .github/workflows/engine.yml     → bionic PTY build + oc-engine-android-arm64.tar.gz
 .github/workflows/runtime.yml    → node-runtime-{aarch64,x86_64}.tar.gz
@@ -185,6 +208,7 @@ Local builds are possible with JDK 17, Android SDK 36 and Gradle 8.14.3, but the
 | APK content | runtime libs, `assets/engine/opencode.mjs`, `assets/engine/pty/*/pty.node`, `assets/cacert.pem` | `android.yml` |
 | UI on a device | `ConnectScreenTest` (hero, engine card, loopback, controls) + screenshot | `device.yml` on an API 34 emulator |
 | Engine on the device | `EngineBootTest`: starts Node from `nativeLibraryDir`, asserts `/api/info`, `/api/session`, creates a session | `device.yml` |
+| Route engine | `InfiniteDaemonTest`: daemon answers `/health`, the gate tunnels a CONNECT to a loopback echo server, `wireproxy` is linked for the ABI, options round-trip | `device.yml` |
 | Agent loop | `AgentLoopTest`: mock provider -> shell tool -> tool result -> final answer | `device.yml` |
 | Storage | `StorageTest`: all-files appop, engine writes into `/sdcard/Download` through its shell | `device.yml` |
 | Notifications | `NotificationTest`: the reply and permission channels actually post | `device.yml` |

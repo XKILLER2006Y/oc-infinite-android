@@ -68,6 +68,7 @@ import ai.ocinfinity.mobile.AppViewModel
 import ai.ocinfinity.mobile.EngineManager
 import ai.ocinfinity.mobile.EngineStatus
 import ai.ocinfinity.mobile.Fmt
+import ai.ocinfinity.mobile.InfiniteState
 import ai.ocinfinity.mobile.ModelInfo
 import ai.ocinfinity.mobile.ProviderKeys
 import ai.ocinfinity.mobile.ServerConfig

@@ -145,7 +145,9 @@ class Prefs(context: Context) {
         get() = sp.getInt("accent", 0)
         set(value) {
             sp.edit().putInt("accent", value).apply()
-        }    var dynamicColor: Boolean
+        }
+
+    var dynamicColor: Boolean
         get() = sp.getBoolean("dynamicColor", false)
         set(value) {
             sp.edit().putBoolean("dynamicColor", value).apply()
