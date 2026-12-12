@@ -24,7 +24,7 @@ permissions:
 env:
   ANDROID_HOME: /usr/local/lib/android/sdk
   ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
-  ENGINE_TAG: engine-v0.2.1
+  ENGINE_TAG: engine-v0.3.0
   RUNTIME_TAG: runtime-v0.1.2
 
 jobs:
