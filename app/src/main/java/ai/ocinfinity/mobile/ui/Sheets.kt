@@ -50,8 +50,16 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.Manifest
+import android.content.Intent
+import android.provider.Settings
+import ai.ocinfinity.mobile.StorageAccess
+import java.io.File
 import ai.ocinfinity.mobile.AgentInfo
 import ai.ocinfinity.mobile.AppViewModel
 import ai.ocinfinity.mobile.EngineManager
@@ -213,6 +221,10 @@ fun SettingsSheet(vm: AppViewModel) {
     val ui = vm.ui
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    var pickerOpen by remember { mutableStateOf(false) }
+    val storagePermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { vm.probeStorage() }
     val version = remember {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
@@ -277,23 +289,73 @@ fun SettingsSheet(vm: AppViewModel) {
         Spacer(Modifier.height(18.dp))
         SectionLabel("workspace")
         Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value = ui.workdir,
-            onValueChange = { vm.setWorkdir(it) },
-            placeholder = { Text("App workspace (default)", fontSize = 13.sp) },
-            singleLine = true,
-            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth(),
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = ui.workdir.ifBlank { "App workspace (default)" },
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = when {
+                        ui.workdir.isBlank() -> "Sessions run in the app's private folder."
+                        ui.allFiles -> "All files access granted."
+                        else -> "Shared folder. The engine needs all-files access."
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (ui.workdir.isNotBlank() && !ui.allFiles) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.padding(top = 3.dp),
+                )
+            }
+            TextButton(onClick = { pickerOpen = true }) { Text("Choose") }
+        }
         Text(
-            "Absolute path where new sessions run. Blank uses the app's private workspace. Android 11+ scoped storage keeps shared folders out of reach unless the app holds all-files access, so the private workspace is the safe choice.",
+            "Pick a project folder on shared storage, or keep the private workspace. Android 11+ hides shared folders from apps until all-files access is granted; the engine runs POSIX tools, so it needs a real path rather than a document URI.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 6.dp),
         )
-        if (ui.workdir.isNotBlank()) {
-            TextButton(onClick = { vm.setWorkdir("") }) { Text("Use app workspace") }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (ui.workdir.isNotBlank()) {
+                TextButton(onClick = { vm.setWorkdir("") }) { Text("Use app workspace") }
+            }
+            if (!ui.allFiles) {
+                TextButton(
+                    onClick = {
+                        val intent = StorageAccess.allFilesIntent(context)
+                        if (intent != null) {
+                            runCatching { context.startActivity(intent) }.onFailure {
+                                runCatching {
+                                    context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                                }
+                            }
+                        } else {
+                            storagePermission.launch(
+                                arrayOf(
+                                    Manifest.permission.READ_EXTERNAL_STORAGE,
+                                    Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                                ),
+                            )
+                        }
+                    },
+                ) { Text("Grant all-files access") }
+            }
+        }
+        if (pickerOpen) {
+            FolderPickerDialog(
+                start = StorageAccess.sharedRoot(),
+                onPick = { path ->
+                    vm.setWorkdir(path)
+                    pickerOpen = false
+                },
+                onDismiss = { pickerOpen = false },
+            )
         }
 
         Spacer(Modifier.height(18.dp))

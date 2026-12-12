@@ -47,6 +47,7 @@ data class UiState(
     val accent: Int = 0,
     val dynamic: Boolean = false,
     val workdir: String = "",
+    val allFiles: Boolean = false,
     val providerKeys: Map<String, String> = emptyMap(),
     val streamConnected: Boolean = false,
     val latency: Long? = null,
@@ -875,6 +876,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         ui = ui.copy(workdir = prefs.workdir)
     }
 
+    /** Shared-storage access can change while the app is backgrounded. */
+    fun probeStorage() {
+        ui = ui.copy(allFiles = StorageAccess.hasAllFiles(getApplication()))
+    }
+
     fun openInfinite() {
         ui = ui.sheet("infinite")
         measureLatency()
@@ -892,6 +898,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         foreground = true
         AppForeground.enter(ui.session?.id)
         probeEngine(autoStart = true)
+        probeStorage()
         if (ui.config == null) return
         if (!ui.streamConnected) startStream()
         startPolling()
@@ -915,6 +922,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun openSettings() {
         ui = ui.sheet("settings")
         probeEngine()
+        probeStorage()
     }
 
     fun closeSettings() {
