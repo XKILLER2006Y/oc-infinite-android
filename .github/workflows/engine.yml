@@ -80,6 +80,12 @@ jobs:
         working-directory: src/opencode-app
         run: python3 "$GITHUB_WORKSPACE/.github/scripts/patch-pty.py"
 
+      # The model's shell must not inherit the engine's credentials. Fails the
+      # build if upstream moved the code, instead of shipping an unpatched engine.
+      - name: Patch shell environment
+        working-directory: src/opencode-app
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/patch-shell-env.py"
+
       - name: Build web UI
         working-directory: src/opencode-app/packages/app
         run: bun run build
@@ -95,6 +101,16 @@ jobs:
           ls -la dist-node
           find dist-node -maxdepth 2 -type f > files.txt
           head -60 files.txt
+
+      # A patch that stopped matching would otherwise ship silently. The regex
+      # source survives bundling as a literal, so grep it in the built file.
+      - name: Verify the bundle scrubs the shell environment
+        working-directory: src/opencode-app/packages/cli
+        run: |
+          set -euo pipefail
+          grep -qF 'OPENCODE_PASSWORD$|_(KEY' dist-node/opencode.mjs \
+            || { echo "the shell env scrub is missing from the bundle"; exit 1; }
+          echo "ok env scrub present in the bundle"
 
       - name: Package for Android
         working-directory: src/opencode-app/packages/cli
