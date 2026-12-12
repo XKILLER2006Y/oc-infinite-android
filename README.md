@@ -8,9 +8,14 @@ The APK carries its own Node runtime (Termux's bionic build, repackaged as Andro
 
 - Sessions: list, search, create, rename, delete, live busy state
 - Chat: streaming replies, reasoning blocks, tool cards with input/output, cost per message
+- Long transcripts: the newest page loads first, and scrolling to the top pulls the previous page with the scroll position held (`Api.messagesPage`, `ApiInputTest`)
 - Agent loop: proven on the emulator with a mock provider - prompt, model streams a `shell` call, bash runs it, the result goes back to the model, the final answer lands, session idles `succeeded` (`AgentLoopTest`)
+- Terminal: a real shell over the engine's PTY service, backed by an NDK build of `node-pty` for bionic that ships inside the engine bundle (`PtyTest`)
+- Background: "reply ready" and "permission needed" notifications while the app is away; tapping opens that session (`EngineNotifier`, `NotificationTest`)
 - Permissions: allow once / always / reject, inline above the composer
 - Models and agents: browse and switch per session
+- Workspaces: a folder picker plus all-files access, so the engine's own shell can read and write a real project folder on shared storage (`StorageTest`)
+- Engine updates: Settings checks the `engine-v*` release channel, downloads the bundle, swaps it in atomically and restarts; the APK copy stays as the fallback (`EngineUpdater`, `EngineUpdaterTest`)
 - Attachments: images downscaled and sent as data URLs (max 20 MB per the server rule)
 - Voice: system speech recognizer
 - Engine: start, stop, restart, probe, foreground-service lifetime, crash watchdog with backoff, in-app log tail
@@ -78,11 +83,19 @@ Every build runs on GitHub Actions. Nothing compiles on your machine.
 
 ## Honest limits
 
-Native addons compiled against glibc (`node-pty`, `@parcel/watcher`, `photon`,
-`ffi-rs`) have no bionic build, so they are stripped from the bundle and loaded
-lazily. The server, chat, sessions, tools and permissions work; features that need
-a real terminal do not. Fixing that means cross-compiling those addons with the
-NDK. See `docs/PORT.md`.
+`node-pty` is the one native addon that now has a bionic build: `engine.yml`
+reads the `nodejs-lts` version Termux ships, compiles `pty.cc` with the NDK for
+arm64 and x86_64, and places it at the asset path the CLI entry expects.
+`@parcel/watcher`, `photon` and `ffi-rs` still have no bionic builds, so they are
+stripped from the bundle and loaded lazily; the server, chat, sessions, tools and
+permissions work without them. The terminal renders readable line text (escape
+sequences are stripped, `\r` rewrites and backspace are folded) rather than
+emulating a full VT screen, so a curses UI will look rough.
+
+The builtin `opencode` provider's free tier is rate-limited per address, so the
+hosted-provider device test reports "skipped" with the provider's own message
+when the quota is gone, instead of pretending the loop ran. Add a key in
+Settings to run it against your own account.
 
 ## Connect to a server instead
 
