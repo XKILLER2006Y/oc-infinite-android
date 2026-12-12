@@ -81,19 +81,14 @@ class RealProviderTest {
         assertTrue("prompt rejected: ${prompt.second.take(400)}", prompt.first == 200)
         runCatching { request("/api/experimental/session/$sessionID/wait", "POST", "{}") }
 
-        val messages = try {
-            waitUntil("/api/session/$sessionID/message?limit=50&order=asc", 300_000) {
-                it.contains("OC_REAL_OK")
-            }
-        } catch (failure: AssertionError) {
-            val body = runCatching {
-                request("/api/session/$sessionID/message?limit=50&order=asc").second
-            }.getOrNull().orEmpty()
-            if (HOST_REFUSAL.containsMatchIn(body)) {
-                // The transport worked; the account tier did not. Say so.
-                assumeTrue("hosted provider refused this run: ${body.take(400)}", false)
-            }
-            throw failure
+        val messages = waitUntil("/api/session/$sessionID/message?limit=50&order=asc", 300_000) {
+            it.contains("OC_REAL_OK") || HOST_REFUSAL.containsMatchIn(it)
+        }
+        if (!messages.contains("OC_REAL_OK")) {
+            // The transport worked; the account tier did not. Say so instead of
+            // pretending the loop was proven.
+            assumeTrue("hosted provider refused this run: ${messages.take(400)}", false)
+            return
         }
 
         Log.i(TAG, "messages: ${messages.take(2000)}")
@@ -155,7 +150,7 @@ class RealProviderTest {
     companion object {
         private const val TAG = "RealProviderTest"
         private val HOST_REFUSAL = Regex(
-            "\"(429|401|403|402)\"|rate.?limit|quota|insufficient|not enabled",
+            "\\b(429|401|403|402)\\b|free.?limit|rate.?limit|quota|insufficient|not enabled",
             RegexOption.IGNORE_CASE,
         )
     }

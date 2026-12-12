@@ -113,6 +113,14 @@ jobs:
           test -f dist-node/pty/index.js
           test -f dist-node/pty/arm64/build/Release/pty.node
           test -f dist-node/pty/x86_64/build/Release/pty.node
+          # The CLI entry hard-codes OPENCODE_NODE_PTY_PATH to its own asset
+          # root, so the package it expects has to exist there. This stub hands
+          # control to the wrapper above, which picks the bionic build.
+          mkdir -p "dist-node/assets/@lydell/node-pty-linux-arm64/lib"
+          cat > "dist-node/assets/@lydell/node-pty-linux-arm64/lib/index.js" <<'JS'
+module.exports = require("../../../../pty/index.js")
+JS
+          test -f "dist-node/assets/@lydell/node-pty-linux-arm64/lib/index.js"
           mkdir -p "$GITHUB_WORKSPACE/out"
           tar -czf "$GITHUB_WORKSPACE/out/oc-engine-android-arm64.tar.gz" -C dist-node .
           ls -lh "$GITHUB_WORKSPACE/out"

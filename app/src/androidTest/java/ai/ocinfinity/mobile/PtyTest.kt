@@ -72,7 +72,10 @@ class PtyTest {
             "the engine reported no PTY support: ${created.second.take(300)}",
             created.first != 503,
         )
-        assertTrue("pty create failed: ${created.second.take(400)}", created.first == 200)
+        assertTrue(
+            "pty create failed: ${created.second.take(400)}\n--- pty probe ---\n${ptyProbe()}\n--- engine.log ---\n${EngineRuntime.tail(context, 60)}",
+            created.first == 200,
+        )
         val data = JSONObject(created.second).getJSONObject("data")
         ptyID = data.getString("id")
         assertEquals("running", data.optString("status"))
@@ -93,6 +96,34 @@ class PtyTest {
         assertEquals("pty process exit code", 0, exit ?: -1)
         assertTrue("the command did not run inside the pty", probe.isFile)
         assertEquals("oc-pty-ok", probe.readText().trim())
+    }
+
+    /** A direct require/spawn, so a broken addon says why in the test report. */
+    private fun ptyProbe(): String {
+        val bash = File(EngineRuntime.binDir(context), "bash")
+        val env = EngineEnv.build(
+            home = context.filesDir.absolutePath,
+            nativeDir = context.applicationInfo.nativeLibraryDir,
+            cacheDir = context.cacheDir.absolutePath,
+            password = Prefs(context).localToken,
+            certificate = null,
+            providerKeys = emptyMap(),
+            shell = bash.absolutePath,
+            ptyPath = EngineRuntime.ptyPath(context),
+        )
+        val script = "try{" +
+            "const p=require(process.env.OPENCODE_NODE_PTY_PATH);" +
+            "const t=p.spawn(process.env.HOME+'/bin/bash',['-lc','echo probe-ok'],{});" +
+            "t.onData(()=>{});" +
+            "setTimeout(()=>{console.log('PROBE_OK');process.exit(0)},1200)" +
+            "}catch(e){console.error('PROBE_FAIL',e&&e.stack||e);process.exit(7)}"
+        val process = ProcessBuilder(EngineRuntime.nativeBinary(context).absolutePath, "-e", script)
+            .redirectErrorStream(true)
+            .start()
+        env.forEach { (name, value) -> process.environment()[name] = value }
+        val output = runCatching { process.inputStream.bufferedReader().readText() }.getOrDefault("")
+        process.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)
+        return "exit=${process.exitValue()}\n${output.takeLast(1500)}"
     }
 
     private fun request(path: String, method: String = "GET", body: String? = null): Pair<Int, String> {

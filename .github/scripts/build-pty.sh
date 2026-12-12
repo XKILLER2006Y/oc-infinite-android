@@ -58,7 +58,7 @@ cxx="$toolchain/${triple}26-clang++"
 "$cxx" -shared -fPIC -O2 -std=gnu++20 \
   -include assert.h \
   -I"$headers" -I"$work/node_modules/nan" \
-  -DNODE_GYP_MODULE_NAME=pty -DUSING_UV_SHARED=1 -DUSING_V8_SHARED=1 \
+  -DNODE_GYP_MODULE_NAME=pty -DBUILDING_NODE_EXTENSION=1 -DUSING_UV_SHARED=1 -DUSING_V8_SHARED=1 \
   "$work/node_modules/node-pty/src/unix/pty.cc" \
   -o "$work/pty.node" \
   -Wl,-z,max-page-size=16384

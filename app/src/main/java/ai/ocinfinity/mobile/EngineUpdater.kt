@@ -137,10 +137,13 @@ object EngineUpdater {
             }
 
             // The glibc addons in the desktop bundle cannot load on bionic, and
-            // the bundle already falls back to its JS paths without them.
+            // the bundle already falls back to its JS paths without them. The
+            // bionic PTY build is the exception and must survive.
             download.inputStream().use { input ->
                 TarGz.extract(input, stage) { name ->
-                    name.endsWith(".node") || name.startsWith("opencode-pty/")
+                    (name.startsWith("opencode-pty/")) ||
+                        (name.endsWith(".node") && !name.startsWith("pty/") &&
+                            !name.startsWith("assets/@lydell/node-pty-linux-arm64/"))
                 }
             }
             val entry = File(stage, "opencode.mjs")

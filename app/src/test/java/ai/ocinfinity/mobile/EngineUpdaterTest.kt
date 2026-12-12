@@ -86,14 +86,20 @@ class EngineUpdaterTest {
         val archive = tarGz(
             file("../escape.txt", "nope".toByteArray()),
             file("native/pty.node", "glibc".toByteArray()),
+            file("pty/arm64/build/Release/pty.node", "bionic".toByteArray()),
             file("VERSION", "engine-v9".toByteArray()),
         )
         val count = archive.inputStream().use { input ->
-            TarGz.extract(input, target) { name -> name.endsWith(".node") }
+            TarGz.extract(input, target) { name ->
+                (name.startsWith("opencode-pty/")) ||
+                    (name.endsWith(".node") && !name.startsWith("pty/") &&
+                        !name.startsWith("assets/@lydell/node-pty-linux-arm64/"))
+            }
         }
-        assertEquals(1, count)
+        assertEquals(2, count)
         assertFalse(File(target.parentFile, "escape.txt").exists())
         assertFalse(File(target, "native/pty.node").exists())
+        assertTrue(File(target, "pty/arm64/build/Release/pty.node").isFile)
         assertEquals("engine-v9", File(target, "VERSION").readText())
     }
 
