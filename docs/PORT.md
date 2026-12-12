@@ -145,10 +145,12 @@ Auth is HTTP Basic with username `opencode` and the server password as the passw
 - The Infinite sheet drives the daemon: Auto, WARP/Psiphon/Lantern/Tor/None,
   New IP, Stop, auto-rotate and keep-rotating, with the mode, exit IP and the
   last step. [`INFINITE.md`](INFINITE.md) has the API and the packaging.
-- Still not on the phone: URnetwork, Mullvad/Windscribe clients and the free
-  proxy list. Their desktop implementations spawn binaries or open
-  `keyring` entries that Android does not have; the modes the phone ships are
-  the ones that need no external client.
+- Still not on the phone: Psiphon, Lantern and Tor (their desktop clients are
+  external binaries), URnetwork, the Mullvad/Windscribe clients and the free
+  proxy list. Their desktop implementations spawn binaries or open `keyring`
+  entries that Android does not have, so picking one reports that the client is
+  missing. The routes that need no external client - Auto, WARP and None - are
+  the ones this build can carry.
 - Push notifications are in place for backgrounded replies and permission
   requests; a push service is only needed if the app process is gone entirely.
 - Move the UI onto the shared `session-ui` package if upstream publishes a

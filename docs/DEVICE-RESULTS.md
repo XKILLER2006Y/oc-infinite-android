@@ -50,6 +50,15 @@ a terminal defect. If a real swipe-IME commit ever reproduces it, the terminal
 input path deserves a stress test; the evidence for that would be a failing
 `PtyTest`-style test, not a screenshot.
 
+## 1.8.0 is not in this pass
+
+1.8.0 adds the route engine (WARP, the proxy gate, IP rotation, free-limit
+recovery). None of that existed when the phone was last attached, so this page
+does not cover it and no row above should be read as covering it. The first
+things to run when the phone is back are the two new checklist rows, **Route
+rotation** and **Route modes**; until they are recorded here, 1.8.0 is
+emulator-verified only.
+
 ## What this does and does not claim
 
 It claims 1.7.1 installs, starts in about 2.3 seconds, follows the app's theme
