@@ -172,7 +172,7 @@ object EngineRuntime {
 
             val started = builder.start()
             process = started
-            rememberPid(context, started.pid())
+            rememberPid(context, childPid())
 
             // A missing library or a bad bundle dies in under a second. Surface
             // that as an error instead of letting the UI poll for six minutes.
@@ -240,7 +240,24 @@ object EngineRuntime {
 
     private fun pidFile(context: Context): File = File(context.filesDir, "engine.pid")
 
-    private fun rememberPid(context: Context, pid: Long) {
+    /**
+     * The engine is our direct child, and `java.lang.Process` on Android does
+     * not expose its pid. `/proc` does, for a process in our own uid.
+     */
+    private fun childPid(): Long? {
+        val self = android.os.Process.myPid()
+        val children = runCatching { File("/proc/$self/task/$self/children").readText().trim() }.getOrNull()
+        if (children.isNullOrBlank()) return null
+        return children.split(' ')
+            .mapNotNull { it.toLongOrNull() }
+            .firstOrNull { pid ->
+                runCatching { File("/proc/$pid/cmdline").readText() }
+                    .getOrNull()?.contains("opencode.mjs") == true
+            }
+    }
+
+    private fun rememberPid(context: Context, pid: Long?) {
+        if (pid == null) return
         runCatching { pidFile(context).writeText(pid.toString()) }
     }
 
