@@ -40,8 +40,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -94,7 +100,22 @@ fun OcBackdrop(modifier: Modifier = Modifier, content: @Composable BoxScope.() -
  * device that asked for stillness.
  */
 @Composable
-fun rememberMotionEnabled(): Boolean = remember { ValueAnimator.areAnimatorsEnabled() }
+fun rememberMotionEnabled(): Boolean {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var enabled by remember { mutableStateOf(ValueAnimator.areAnimatorsEnabled()) }
+    // The system setting changes while the app is in the background; re-read it
+    // on resume instead of caching the launch value for the whole process.
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                enabled = ValueAnimator.areAnimatorsEnabled()
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    return enabled
+}
 
 /**
  * A project's mark: one letter over a deterministic colour, the way the OpenCode

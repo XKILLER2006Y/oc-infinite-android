@@ -188,7 +188,10 @@ class Prefs(context: Context) {
     }
 
     fun save(config: ServerConfig) {
-        val all = servers.filterNot { it.id == config.id } + config
+        val base = Api.normalizeBaseUrl(config.baseUrl)
+        val all = servers.filterNot {
+            it.id == config.id || Api.normalizeBaseUrl(it.baseUrl) == base
+        } + config
         servers = all
         activeId = config.id
     }

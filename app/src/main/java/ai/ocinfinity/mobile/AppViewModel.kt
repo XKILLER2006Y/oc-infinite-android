@@ -460,12 +460,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val token = withContext(Dispatchers.IO) { Api.redeemPairing(parsed.first, parsed.second) }
                 if (token.isBlank()) throw ApiException("The server did not return a token")
-                val label = parsed.first.removePrefix("http://").removePrefix("https://")
+                // The same host can arrive with or without a scheme; keying on
+                // the normal form stops one server becoming two saved rows.
+                val base = Api.normalizeBaseUrl(parsed.first)
+                val label = base.removePrefix("http://").removePrefix("https://")
                 connect(
                     ServerConfig(
-                        id = parsed.first,
+                        id = base,
                         label = label,
-                        baseUrl = parsed.first,
+                        baseUrl = base,
                         token = token,
                     ),
                 )
@@ -975,6 +978,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             while (isActive) {
                 delay(5000)
                 if (ui.screen == Screen.Chat && ui.busy) refreshChat()
+                if (ui.screen == Screen.Connect) probeEngine(autoStart = false)
                 if (ui.screen == Screen.Sessions && !ui.streamConnected) refreshSessions(showLoading = false)
             }
         }

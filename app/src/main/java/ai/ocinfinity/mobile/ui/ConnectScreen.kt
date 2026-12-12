@@ -62,6 +62,7 @@ fun ConnectScreen(vm: AppViewModel) {
     var token by remember { mutableStateOf(ui.config?.token ?: "") }
     var pairingLink by remember { mutableStateOf("") }
     var showToken by remember { mutableStateOf(false) }
+    var deleteTarget by remember { mutableStateOf<ServerConfig?>(null) }
     val context = LocalContext.current
     val version = remember(context) {
         runCatching {
@@ -175,14 +176,19 @@ fun ConnectScreen(vm: AppViewModel) {
                     keyboard = KeyboardType.Password,
                     secret = !showToken,
                     trailing = {
-                        Text(
-                            text = if (showToken) "HIDE" else "SHOW",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
+                        Box(
                             modifier = Modifier
-                                .clickable { showToken = !showToken }
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                        )
+                                .heightIn(min = 44.dp)
+                                .widthIn(min = 44.dp)
+                                .clickable { showToken = !showToken },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = if (showToken) "HIDE" else "SHOW",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                     },
                 )
             } else {
@@ -231,11 +237,12 @@ fun ConnectScreen(vm: AppViewModel) {
                 enabled = !ui.connecting,
                 onClick = {
                     if (mode == 0) {
+                        val base = Api.normalizeBaseUrl(address).ifBlank { "server" }
                         vm.connect(
                             ServerConfig(
-                                id = address.ifBlank { "server" },
-                                label = address.ifBlank { "server" },
-                                baseUrl = address,
+                                id = base,
+                                label = base.removePrefix("http://").removePrefix("https://"),
+                                baseUrl = base,
                                 token = token.trim(),
                             ),
                         )
@@ -265,10 +272,32 @@ fun ConnectScreen(vm: AppViewModel) {
                         server = server,
                         active = ui.config?.id == server.id,
                         onPick = { vm.switchServer(server.id) },
-                        onDelete = { vm.deleteServer(server.id) },
+                        onDelete = { deleteTarget = server },
                     )
                     Spacer(Modifier.height(8.dp))
                 }
+            }
+
+            deleteTarget?.let { target ->
+                AlertDialog(
+                    onDismissRequest = { deleteTarget = null },
+                    title = { Text("Remove this server?") },
+                    text = {
+                        Text(
+                            "“${target.label.ifBlank { target.host }}” and its paired token are removed from this phone. " +
+                                "You will need a new pairing code to reconnect.",
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                deleteTarget = null
+                                vm.deleteServer(target.id)
+                            },
+                        ) { Text("Remove") }
+                    },
+                    dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Cancel") } },
+                )
             }
 
             Spacer(Modifier.height(24.dp))
@@ -290,7 +319,12 @@ fun ConnectScreen(vm: AppViewModel) {
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "Nothing leaves your devices.",
+                    // Scope the claim to the mode that makes it true.
+                    text = if (ui.config == null || Api.isLoopback(ui.config.baseUrl)) {
+                        "On-device mode keeps the work on this phone."
+                    } else {
+                        "Prompts and output go to ${ui.config?.host}."
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -354,7 +388,8 @@ private fun EngineCard(vm: AppViewModel, ui: UiState, onStart: () -> Unit) {
                 StatusDot(
                     active = engine.status == EngineStatus.Running,
                     tone = tone,
-                    pulsing = engine.status == EngineStatus.Starting || engine.status == EngineStatus.Running,
+                    // A healthy engine is steady. Only the in-between state moves.
+                    pulsing = engine.status == EngineStatus.Starting,
                 )
             }
 
@@ -549,14 +584,19 @@ private fun SavedServerRow(
             if (active) {
                 Badge(text = "active", tone = tone)
             } else {
-                Text(
-                    text = "remove",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.outline,
+                Box(
                     modifier = Modifier
-                        .clickable { onDelete() }
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                )
+                        .heightIn(min = 44.dp)
+                        .widthIn(min = 44.dp)
+                        .clickable { onDelete() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "remove",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.outline,
+                    )
+                }
             }
         }
     }
