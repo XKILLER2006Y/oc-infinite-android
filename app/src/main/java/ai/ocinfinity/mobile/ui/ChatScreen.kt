@@ -153,6 +153,7 @@ fun ChatScreen(vm: AppViewModel) {
             onModel = { vm.openModelSheet() },
             onAgent = { vm.openAgentSheet() },
             onInfinite = { vm.openInfinite() },
+            onTerminal = { vm.openTerminal() },
             onRefresh = { vm.refreshChat() },
             onDelete = { confirmDelete = true },
         )
@@ -322,6 +323,7 @@ private fun ChatTopBar(
     onModel: () -> Unit,
     onAgent: () -> Unit,
     onInfinite: () -> Unit,
+    onTerminal: () -> Unit,
     onRefresh: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -379,6 +381,10 @@ private fun ChatTopBar(
                 DropdownMenuItem(text = { Text("Switch agent") }, onClick = {
                     menu = false
                     onAgent()
+                })
+                DropdownMenuItem(text = { Text("Terminal") }, onClick = {
+                    menu = false
+                    onTerminal()
                 })
                 DropdownMenuItem(text = { Text("Refresh") }, onClick = {
                     menu = false

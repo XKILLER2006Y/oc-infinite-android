@@ -49,6 +49,12 @@ fun Root(vm: AppViewModel, link: String?) {
         }
     }
 
+    if (ui.terminalOpen) {
+        BackHandler { vm.closeTerminal() }
+        TerminalScreen(vm)
+        return
+    }
+
     BackHandler(enabled = ui.screen == Screen.Chat) { vm.closeSession() }
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {

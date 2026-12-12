@@ -23,6 +23,14 @@ data class MessagePage(
     val newerCursor: String?,
 )
 
+/** A PTY the engine is running for this workspace. */
+data class PtySession(
+    val id: String,
+    val title: String,
+    val status: String,
+    val pid: Int,
+)
+
 class Api(val config: ServerConfig) {
     val baseUrl: String = config.baseUrl.trimEnd('/')
 
@@ -122,6 +130,51 @@ class Api(val config: ServerConfig) {
             "POST",
             JSONObject().put("decision", decision).toString(),
         )
+    }
+
+    // ---- terminal (PTY) ----
+
+    fun createPty(directory: String?, title: String = "Terminal"): PtySession {
+        val root = JSONObject(call(withLocation("/api/pty", directory), "POST", JSONObject().put("title", title).toString()))
+        val data = root.getJSONObject("data")
+        return PtySession(
+            id = data.str("id") ?: "",
+            title = data.orEmpty("title"),
+            status = data.orEmpty("status"),
+            pid = data.optInt("pid", 0),
+        )
+    }
+
+    fun ptyConnectTicket(ptyID: String, directory: String?): String {
+        val root = JSONObject(call(withLocation("/api/pty/$ptyID/connect-token", directory), "POST", "{}"))
+        return root.getJSONObject("data").getString("ticket")
+    }
+
+    fun ptySocket(ptyID: String, directory: String?, ticket: String, listener: okhttp3.WebSocketListener): okhttp3.WebSocket {
+        val url = buildString {
+            append(baseUrl.replaceFirst("http", "ws"))
+            append("/api/pty/").append(ptyID).append("/connect")
+            append("?ticket=").append(URLEncoder.encode(ticket, "UTF-8"))
+            if (!directory.isNullOrBlank()) {
+                append("&location%5Bdirectory%5D=").append(URLEncoder.encode(directory, "UTF-8"))
+            }
+        }
+        return streamClient.newWebSocket(Request.Builder().url(url).build(), listener)
+    }
+
+    fun resizePty(ptyID: String, directory: String?, cols: Int, rows: Int) {
+        val body = JSONObject().put("size", JSONObject().put("cols", cols).put("rows", rows))
+        runCatching { call(withLocation("/api/pty/$ptyID", directory), "PUT", body.toString()) }
+    }
+
+    fun deletePty(ptyID: String, directory: String?) {
+        runCatching { call(withLocation("/api/pty/$ptyID", directory), "DELETE") }
+    }
+
+    /** `location[directory]` is the query the engine uses to pick a workspace. */
+    private fun withLocation(path: String, directory: String?): String {
+        if (directory.isNullOrBlank()) return path
+        return "$path?location%5Bdirectory%5D=${URLEncoder.encode(directory, "UTF-8")}"
     }
 
     fun models(): List<ModelInfo> {

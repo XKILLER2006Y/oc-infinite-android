@@ -53,6 +53,10 @@ data class UiState(
     val engineUpdateStatus: String? = null,
     val engineUpdateBusy: Boolean = false,
     val engineUpdating: Boolean = false,
+    val terminalOpen: Boolean = false,
+    val terminalText: String = "",
+    val terminalConnected: Boolean = false,
+    val terminalError: String? = null,
     val providerKeys: Map<String, String> = emptyMap(),
     val streamConnected: Boolean = false,
     val latency: Long? = null,
@@ -77,6 +81,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val engine = EngineManager(app)
     private val notifier by lazy { SessionNotifier(app) }
     private var pendingSessionID: String? = null
+    private var terminal: EngineTerminal? = null
     private var api: Api? = null
     private var eventsCall: Call? = null
     private var streamGeneration = 0
@@ -935,6 +940,55 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 reconnect()
             }
         }
+    }
+
+    // ---- terminal ----
+
+    fun openTerminal() {
+        val api = api ?: run {
+            toast("Connect to the engine first")
+            return
+        }
+        terminal?.close()
+        ui = ui.copy(
+            terminalOpen = true,
+            terminalText = "",
+            terminalConnected = false,
+            terminalError = null,
+        )
+        val directory = prefs.workdir.takeIf { it.isNotBlank() }
+        terminal = EngineTerminal(
+            api = api,
+            directory = directory,
+            onText = { chunk ->
+                viewModelScope.launch {
+                    ui = ui.copy(terminalText = TerminalText.append(ui.terminalText, chunk))
+                }
+            },
+            onState = { connected, error ->
+                viewModelScope.launch {
+                    ui = ui.copy(terminalConnected = connected, terminalError = error)
+                }
+            },
+        ).also { it.open() }
+    }
+
+    fun closeTerminal() {
+        terminal?.close()
+        terminal = null
+        ui = ui.copy(terminalOpen = false, terminalConnected = false, terminalError = null)
+    }
+
+    fun terminalSend(text: String) {
+        terminal?.send(text)
+    }
+
+    fun terminalInterrupt() {
+        terminal?.send("\u0003")
+    }
+
+    fun terminalClear() {
+        ui = ui.copy(terminalText = "")
     }
 
     fun openInfinite() {
