@@ -1,5 +1,0 @@
-test: wait for the engine, and for the loop, before asserting
-
-The daemon's engine flag is only meaningful after Node binds the port, and the
-terminal scroll test asserted on one scrolled row before a 40-line loop had
-finished printing. Both now wait for the condition they check.
