@@ -132,3 +132,6 @@ Enter `192.168.x.x:4096` and the password, or paste a pairing link from `opencod
 - [`docs/DEVICE-CHECKLIST.md`](docs/DEVICE-CHECKLIST.md) - the ten-minute physical
   phone pass: install, font, landscape, terminal, background, battery, storage,
   reboot and update.
+- [`docs/DEVICE-RESULTS.md`](docs/DEVICE-RESULTS.md) - the 1.7.1 run on a OnePlus
+  11R: install, 2.3 s start, 200% font, landscape, themes, terminal, screen-off
+  survival.

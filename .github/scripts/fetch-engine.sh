@@ -14,6 +14,7 @@ set -euo pipefail
 
 engine_tag="${1:-${ENGINE_TAG:-engine-v0.3.0}}"
 runtime_tag="${2:-${RUNTIME_TAG:-runtime-v0.1.2}}"
+infinite_tag="${INFINITE_TAG:-infinite-v0.1.0}"
 repo="${REPO:-XKILLER2006Y/oc-infinite-android}"
 base="https://github.com/$repo/releases/download"
 
@@ -24,6 +25,8 @@ engine_sha="${ENGINE_SHA256:-a766a4928c3c7ebf85e79428f9379b649db6d69b9ac0cbc53ba
 runtime_arm64_sha="${RUNTIME_ARM64_SHA256:-d349160097fa91bce9ed2ed0d7701c7f33aa7dfd654749bb3d5168aedecb4e1e}"
 runtime_x86_64_sha="${RUNTIME_X86_64_SHA256:-6a0c94396fac738ad285e2cd54b4c32d9ed649b3c0cb3601588059be2e332d5e}"
 cacert_sha="${CACERT_SHA256:-e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12}"
+infinite_arm64_sha="${INFINITE_ARM64_SHA256:-b6708782044b0c932e6f9f6f0e2e56e12ee40305b963feca23c0d770a69a1a27}"
+infinite_x86_64_sha="${INFINITE_X86_64_SHA256:-bba8201a3220dc074618470dc816379c1cc178008600d00ca46e4669402e1581}"
 
 verify_sha() {
   local file="$1" expected="$2" label="$3" actual
@@ -72,6 +75,18 @@ for pair in "arm64-v8a:aarch64" "x86_64:x86_64"; do
     verify_sha "$tmp/rt-$abi.tar.gz" "$runtime_x86_64_sha" "runtime $abi"
   fi
   tar -xzf "$tmp/rt-$abi.tar.gz" -C "$app/jniLibs/$abi"
+
+  # The route engine and the WARP tunnel: infinite-core as an Android daemon,
+  # plus the userspace WireGuard tunnel it starts. Both are exec'd from
+  # jniLibs, which is the one place Android allows.
+  echo "route engine <- $infinite_tag ($abi)"
+  curl -fsSL -o "$tmp/infinite-$abi.tar.gz" "$base/$infinite_tag/oc-infinite-android-$arch.tar.gz"
+  if [ "$abi" = "arm64-v8a" ]; then
+    verify_sha "$tmp/infinite-$abi.tar.gz" "$infinite_arm64_sha" "route engine $abi"
+  else
+    verify_sha "$tmp/infinite-$abi.tar.gz" "$infinite_x86_64_sha" "route engine $abi"
+  fi
+  tar -xzf "$tmp/infinite-$abi.tar.gz" -C "$app/jniLibs/$abi"
 done
 
 echo "=== checks ==="
@@ -85,7 +100,11 @@ for required in \
   "$app/jniLibs/arm64-v8a/libnode_exec.so" \
   "$app/jniLibs/x86_64/libnode_exec.so" \
   "$app/jniLibs/arm64-v8a/libc++_shared.so" \
-  "$app/jniLibs/x86_64/libc++_shared.so"; do
+  "$app/jniLibs/x86_64/libc++_shared.so" \
+  "$app/jniLibs/arm64-v8a/liboc_infinite_exec.so" \
+  "$app/jniLibs/arm64-v8a/libwireproxy_exec.so" \
+  "$app/jniLibs/x86_64/liboc_infinite_exec.so" \
+  "$app/jniLibs/x86_64/libwireproxy_exec.so"; do
   [ -f "$required" ] || { echo "missing: $required"; exit 1; }
   printf '  ok %s (%s)\n' "${required#"$root"/}" "$(du -h "$required" | cut -f1)"
 done
@@ -104,5 +123,6 @@ echo "engine assets: $(find "$app/assets/engine" -type f | wc -l) files, $(du -s
 echo "native libs:   $(
   find "$app/jniLibs" -name '*.so' | wc -l
 ) files, $(du -sh "$app/jniLibs" | cut -f1)"
+
 
 

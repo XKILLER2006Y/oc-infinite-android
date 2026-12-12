@@ -9,6 +9,9 @@ Do it once per release on a real phone, and paste the result into the release
 issue or a comment on the tag. A release that has not had this pass is still
 shipped by the emulators - say so, rather than implying hardware proof.
 
+Results for 1.7.1 on a OnePlus 11R:
+[`DEVICE-RESULTS.md`](DEVICE-RESULTS.md).
+
 ## Record this first
 
 - Phone model, Android version, build number

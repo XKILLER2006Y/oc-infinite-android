@@ -14,6 +14,7 @@ object Toolchain {
     const val RIPGREP = "librg_exec.so"
     const val GIT = "libgit_exec.so"
     const val GIT_REMOTE_HTTP = "libgit_remote_http_exec.so"
+    const val WIREPROXY = "libwireproxy_exec.so"
 
     /**
      * link name in $HOME/bin -> target. A relative target lives in the app's
@@ -27,6 +28,18 @@ object Toolchain {
         "git-remote-http" to GIT_REMOTE_HTTP,
         "git-remote-https" to GIT_REMOTE_HTTP,
         "sh" to systemSh(),
+    )
+
+    /**
+     * Linked when the APK carries them. Absence is not a toolchain error: the
+     * engine still chats, and the WARP route explains that its tunnel is
+     * missing. The route engine looks for `wireproxy-linux-<arch>` first and
+     * plain `wireproxy` after it.
+     */
+    val OPTIONAL: List<Pair<String, String>> = listOf(
+        "wireproxy" to WIREPROXY,
+        "wireproxy-linux-arm64" to WIREPROXY,
+        "wireproxy-linux-x64" to WIREPROXY,
     )
 
     /** Binaries the agent's tools need. Diagnostics reports each one. */
@@ -57,6 +70,7 @@ object EngineEnv {
         providerKeys: Map<String, String>,
         shell: String,
         ptyPath: String? = null,
+        infiniteGate: String? = null,
     ): Map<String, String> {
         val bin = "$home/bin"
         val env = linkedMapOf(
@@ -92,6 +106,25 @@ object EngineEnv {
         }
         providerKeys.forEach { (name, value) ->
             if (value.isNotBlank()) env[name] = value
+        }
+        // With the route engine running, every outbound request goes through
+        // its loopback gate. The gate holds a request while a tunnel restarts
+        // and goes direct only in NONE, so a rotation does not need an engine
+        // restart. Node honours these only with NODE_USE_ENV_PROXY=1 (24+).
+        if (infiniteGate != null) {
+            val skip = "127.0.0.1,localhost,::1"
+            env["HTTP_PROXY"] = infiniteGate
+            env["HTTPS_PROXY"] = infiniteGate
+            env["http_proxy"] = infiniteGate
+            env["https_proxy"] = infiniteGate
+            env["ALL_PROXY"] = infiniteGate
+            env["all_proxy"] = infiniteGate
+            env["NO_PROXY"] = skip
+            env["no_proxy"] = skip
+            env["NODE_USE_ENV_PROXY"] = "1"
+            // The watch loop owns limit recovery: the engine must not race it
+            // with a retry of its own.
+            env["OPENCODE_INFINITE_FREE_RETRY"] = "0"
         }
         return env
     }

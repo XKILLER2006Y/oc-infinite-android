@@ -76,6 +76,8 @@ data class UiState(
     val engineUpdateStatus: String? = null,
     val engineUpdateBusy: Boolean = false,
     val engineUpdating: Boolean = false,
+    val infinite: InfiniteState = InfiniteState(),
+    val infiniteBusy: Boolean = false,
     val terminalOpen: Boolean = false,
     val terminalRevision: Long = 0L,
     val terminalConnected: Boolean = false,
@@ -990,6 +992,7 @@ class AppViewModel @JvmOverloads constructor(
                 if (ui.screen == Screen.Chat && ui.busy) refreshChat()
                 if (ui.screen == Screen.Connect) probeEngine(autoStart = false)
                 if (ui.screen == Screen.Sessions && !ui.streamConnected) refreshSessions(showLoading = false)
+                if (ui.infiniteOpen) refreshInfinite()
             }
         }
     }
@@ -1158,6 +1161,106 @@ class AppViewModel @JvmOverloads constructor(
         ui = ui.sheet("infinite")
         measureLatency()
         loadUsage()
+        refreshInfinite()
+    }
+
+    /** Reads the route engine's live state for the Infinite panel. */
+    fun refreshInfinite() {
+        viewModelScope.launch {
+            val state = withContext(Dispatchers.IO) {
+                InfiniteDaemon.state(getApplication<Application>())
+            }
+            ui = ui.copy(infinite = state)
+        }
+    }
+
+    /** Auto picks the first route that connects; a name picks that route; NONE is direct. */
+    fun setInfiniteMode(mode: String) {
+        if (ui.infiniteBusy) return
+        ui = ui.copy(infiniteBusy = true)
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                InfiniteDaemon.setMode(getApplication<Application>(), mode)
+            }
+            val state = withContext(Dispatchers.IO) { InfiniteDaemon.state(getApplication<Application>()) }
+            val message = result.optString("message").takeIf { it.isNotBlank() }
+            ui = ui.copy(
+                infinite = state,
+                infiniteBusy = false,
+                toast = if (result.optBoolean("ok")) message else message ?: "The route engine did not answer",
+            )
+            // A route that did not work leaves the engine where it was.
+            if (result.optBoolean("ok")) probeEngine()
+        }
+    }
+
+    /** Rotates the route in use and reports the address that actually answers. */
+    fun infiniteNewIp() {
+        if (ui.infiniteBusy) return
+        ui = ui.copy(infiniteBusy = true)
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                InfiniteDaemon.newIp(getApplication<Application>())
+            }
+            val state = withContext(Dispatchers.IO) { InfiniteDaemon.state(getApplication<Application>()) }
+            val ip = result.optString("ip").takeIf { it.isNotBlank() }
+            val message = result.optString("message").takeIf { it.isNotBlank() }
+            ui = ui.copy(
+                infinite = state,
+                infiniteBusy = false,
+                toast = when {
+                    result.optBoolean("ok") && ip != null -> "New IP: $ip"
+                    result.optBoolean("ok") -> message ?: "New IP"
+                    else -> message ?: "The route engine did not answer"
+                },
+            )
+        }
+    }
+
+    /** Stops a rotation or a switch that is taking too long. */
+    fun infiniteStop() {
+        if (ui.infiniteBusy) return
+        ui = ui.copy(infiniteBusy = true)
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                InfiniteDaemon.stopAction(getApplication<Application>())
+            }
+            val state = withContext(Dispatchers.IO) { InfiniteDaemon.state(getApplication<Application>()) }
+            ui = ui.copy(
+                infinite = state,
+                infiniteBusy = false,
+                toast = result.optString("message").takeIf { it.isNotBlank() },
+            )
+        }
+    }
+
+    /**
+     * Auto route: on a spent route the engine may move to the next one. Off
+     * keeps the route the person picked, which is what a specific pick implies.
+     */
+    fun setInfiniteAutoRoute(on: Boolean) {
+        setInfiniteOption("autoRoute", on)
+    }
+
+    /** Keep changing IPs until one answers instead of stopping after `attempts`. */
+    fun setInfiniteRotateForever(on: Boolean) {
+        setInfiniteOption("rotateForever", on)
+    }
+
+    private fun setInfiniteOption(key: String, on: Boolean) {
+        if (ui.infiniteBusy) return
+        ui = ui.copy(infiniteBusy = true)
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                InfiniteDaemon.setOptions(getApplication<Application>(), JSONObject().put(key, on))
+            }
+            val state = withContext(Dispatchers.IO) { InfiniteDaemon.state(getApplication<Application>()) }
+            ui = ui.copy(
+                infinite = state,
+                infiniteBusy = false,
+                toast = result.optString("message").takeIf { it.isNotBlank() },
+            )
+        }
     }
 
     fun reconnect() {
@@ -1247,3 +1350,4 @@ class AppViewModel @JvmOverloads constructor(
         ui = ui.copy(connectError = null)
     }
 }
+

@@ -59,10 +59,19 @@ inside the suite: **2,133 ms on API 34 and 2,130 ms on API 36**. That is a warm
 start - an earlier test in the same class has already unpacked and started the
 engine - so the budget, not the number, is what covers the first unpack.
 
-Still unproven here: real hardware. [`DEVICE-CHECKLIST.md`](DEVICE-CHECKLIST.md)
-is the ten-minute physical pass: install and update, largest font, landscape,
-dark and light, terminal resize, background delivery, idle battery, storage
-growth, reboot, update-over-install. Emulator green is not that claim.
+Hardware run (2026-12-12, OnePlus 11R, Android 17): 1.7.1 installed after the
+documented one-time uninstall, cold start **2,361 ms** and warm **2,207 ms** to
+the first HTTP answer, 200% font and landscape keep both actions reachable, light
+and dark both render, the terminal runs `bash-5.3` commands, in-place reinstall
+succeeds, and the engine still answered after nine minutes with the screen off.
+[`DEVICE-RESULTS.md`](DEVICE-RESULTS.md) has the table and screenshots. Not run on
+hardware: the agent loop and reply notification (no provider key), battery
+discharge (USB-powered during the pass) and a reboot cycle.
+
+[`DEVICE-CHECKLIST.md`](DEVICE-CHECKLIST.md) remains the instrument for the next
+release: install and update, largest font, landscape, dark and light, terminal
+resize, background delivery, idle battery, storage growth, reboot,
+update-over-install.
 
 ### The engine no longer hands out its credentials
 

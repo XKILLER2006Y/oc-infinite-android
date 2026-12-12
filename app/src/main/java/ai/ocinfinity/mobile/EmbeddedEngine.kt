@@ -39,6 +39,11 @@ object EngineRuntime {
     var toolchainError: String? = null
         private set
 
+    /** Why the route engine did not start, when it did not. Chat still works. */
+    @Volatile
+    var infiniteError: String? = null
+        private set
+
     private val probeClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(500, TimeUnit.MILLISECONDS)
@@ -89,6 +94,8 @@ object EngineRuntime {
             "rg" to File(bin, "rg").canExecute(),
             "git" to File(bin, "git").canExecute(),
             "git-remote-https" to File(bin, "git-remote-https").canExecute(),
+            // The WARP tunnel; optional for chat, required for that route.
+            "wireproxy" to File(bin, "wireproxy").canExecute(),
         )
     }
 
@@ -101,6 +108,15 @@ object EngineRuntime {
         if (!available(context)) {
             lastError = "This build has no embedded Node runtime"
             return Result.failure(IllegalStateException(lastError))
+        }
+
+        // The route engine has to be up before Node starts: the engine reads
+        // its proxy environment once, at startup.
+        infiniteError = InfiniteDaemon.start(context).exceptionOrNull()?.message
+        val gate = if (infiniteError == null && InfiniteDaemon.gateReady(context)) {
+            InfiniteDaemon.GATE
+        } else {
+            null
         }
 
         return try {
@@ -167,6 +183,7 @@ object EngineRuntime {
                 providerKeys = Prefs(context).providerKeys,
                 shell = shell,
                 ptyPath = ptyPath(context),
+                infiniteGate = gate,
             ).forEach { (name, value) -> builder.environment()[name] = value }
 
             val started = builder.start()
@@ -212,6 +229,10 @@ object EngineRuntime {
             killPid(pid)
         }
         adoptedPid = null
+        // The engine is what the gate is for. Stopping the app's engine stops
+        // the route engine too, so nothing keeps a tunnel open in the
+        // background.
+        InfiniteDaemon.stop()
     }
 
     private fun killPid(pid: Long) {
@@ -292,21 +313,27 @@ object EngineRuntime {
         File(context.filesDir, "git-templates").mkdirs()
         val missing = mutableListOf<String>()
         Toolchain.LINKS.forEach { (name, target) ->
-            val resolved = if (Toolchain.isSystemLink(target)) File(target) else File(native, target)
-            if (!resolved.isFile) {
-                missing += name
-                return@forEach
-            }
-            val link = File(bin, name)
-            val current = runCatching { Files.readSymbolicLink(link.toPath()).toString() }.getOrNull()
-            if (current == resolved.path && link.canExecute()) return@forEach
-            runCatching {
-                Files.deleteIfExists(link.toPath())
-                Files.createSymbolicLink(link.toPath(), resolved.toPath())
-            }.onFailure { missing += name }
+            if (!link(native, bin, name, target)) missing += name
         }
+        // Optional: the WARP tunnel. Linked when this build carries it; a build
+        // without it still chats, and WARP says the tunnel is missing.
+        Toolchain.OPTIONAL.forEach { (name, target) -> link(native, bin, name, target) }
         toolchainError = missing.takeIf { it.isNotEmpty() }
             ?.joinToString(", ", prefix = "Missing tool links: ")
+    }
+
+    /** Returns false when the APK does not carry the binary or the link failed. */
+    private fun link(native: File, bin: File, name: String, target: String): Boolean {
+        val resolved = if (Toolchain.isSystemLink(target)) File(target) else File(native, target)
+        if (!resolved.isFile) return false
+        val link = File(bin, name)
+        val current = runCatching { Files.readSymbolicLink(link.toPath()).toString() }.getOrNull()
+        if (current == resolved.path && link.canExecute()) return true
+        return runCatching {
+            Files.deleteIfExists(link.toPath())
+            Files.createSymbolicLink(link.toPath(), resolved.toPath())
+            true
+        }.getOrElse { false }
     }
 
     private fun rotateLog(context: Context) {

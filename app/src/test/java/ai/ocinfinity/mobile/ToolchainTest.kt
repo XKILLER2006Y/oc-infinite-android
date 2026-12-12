@@ -58,4 +58,20 @@ class ToolchainTest {
             Toolchain.REQUIRED.toSet(),
         )
     }
+
+    @Test
+    fun theTunnelIsLinkedUnderEveryNameTheEngineLooksFor() {
+        val optional = Toolchain.OPTIONAL.toMap()
+        assertEquals(Toolchain.WIREPROXY, optional["wireproxy"])
+        assertEquals(Toolchain.WIREPROXY, optional["wireproxy-linux-arm64"])
+        assertEquals(Toolchain.WIREPROXY, optional["wireproxy-linux-x64"])
+        // Optional links never collide with the required ones.
+        assertTrue(Toolchain.LINKS.map { it.first }.none { optional.containsKey(it) })
+    }
+
+    @Test
+    fun optionalBinariesUsePackerSafeNames() {
+        assertTrue(Toolchain.WIREPROXY, Toolchain.WIREPROXY.startsWith("lib"))
+        assertTrue(Toolchain.WIREPROXY, Toolchain.WIREPROXY.endsWith(".so"))
+    }
 }

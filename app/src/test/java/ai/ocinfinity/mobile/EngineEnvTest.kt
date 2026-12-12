@@ -9,6 +9,7 @@ class EngineEnvTest {
     private fun env(
         certificate: String? = "/data/user/0/app/files/cacert.pem",
         keys: Map<String, String> = mapOf("OPENAI_API_KEY" to "sk-1", "EMPTY" to " "),
+        gate: String? = null,
     ): Map<String, String> = EngineEnv.build(
         home = "/data/user/0/app/files",
         nativeDir = "/data/app/app/lib/arm64",
@@ -17,6 +18,7 @@ class EngineEnvTest {
         certificate = certificate,
         providerKeys = keys,
         shell = "/data/user/0/app/files/bin/bash",
+        infiniteGate = gate,
     )
 
     @Test
@@ -64,5 +66,27 @@ class EngineEnvTest {
     @Test
     fun engineKeepsItsLocalCredential() {
         assertEquals("local-token", env()["OPENCODE_PASSWORD"])
+    }
+
+    @Test
+    fun withoutTheRouteEngineNothingIsProxied() {
+        val value = env()
+        assertFalse(value.containsKey("HTTP_PROXY"))
+        assertFalse(value.containsKey("NODE_USE_ENV_PROXY"))
+    }
+
+    @Test
+    fun theRouteEngineGateBecomesTheEnginesProxy() {
+        val value = env(gate = "http://127.0.0.1:18120")
+        assertEquals("http://127.0.0.1:18120", value["HTTP_PROXY"])
+        assertEquals("http://127.0.0.1:18120", value["HTTPS_PROXY"])
+        assertEquals("http://127.0.0.1:18120", value["https_proxy"])
+        // The engine's own loopback API must never go through the gate.
+        assertTrue(value.getValue("NO_PROXY").contains("127.0.0.1"))
+        assertTrue(value.getValue("NO_PROXY").contains("localhost"))
+        // Node 24 only honours the proxy variables with this one set.
+        assertEquals("1", value["NODE_USE_ENV_PROXY"])
+        // The watch loop owns limit recovery, so the engine must not race it.
+        assertEquals("0", value["OPENCODE_INFINITE_FREE_RETRY"])
     }
 }

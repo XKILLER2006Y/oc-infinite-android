@@ -151,14 +151,37 @@ internal fun EngineStatusCard(ui: UiState) {
 
 // ---------------- infinite ----------------
 
+/** The concrete routes the phone can run; Auto and None are separate controls. */
+private val INFINITE_MODES = listOf("WARP", "PSIPHON", "LANTERN", "TOR", "NONE")
+
+private fun modeLabel(mode: String): String = when (mode.uppercase()) {
+    "NONE", "" -> "None"
+    "WARP" -> "WARP"
+    "PSIPHON" -> "Psiphon"
+    "LANTERN" -> "Lantern"
+    "TOR" -> "Tor"
+    "SOCKS" -> "SOCKS"
+    "PROXY" -> "Proxy"
+    "URNETWORK" -> "URnetwork"
+    else -> mode
+}
+
+private fun routeHeadline(state: InfiniteState): String = when {
+    !state.available -> "No route engine in this build"
+    !state.running -> "Route engine stopped"
+    state.mode.uppercase() == "NONE" || state.mode.isBlank() -> "Direct connection"
+    else -> "${modeLabel(state.mode)} connected"
+}
+
 @Composable
 fun InfiniteSheet(vm: AppViewModel) {
     val ui = vm.ui
     val info = ui.info
+    val route = ui.infinite
     Sheet(onDismiss = { vm.closeInfinite() }) {
         SheetHeader(
             title = "Infinite",
-            subtitle = "The engine's connection state, straight from the server.",
+            subtitle = "The route engine on this phone: modes, new addresses and the free-limit reset.",
             kicker = "runtime",
         )
 
@@ -169,11 +192,119 @@ fun InfiniteSheet(vm: AppViewModel) {
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(Modifier.padding(14.dp)) {
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    StatusDot(
+                        active = route.running && route.mode.uppercase() != "NONE",
+                        pulsing = route.rotating || ui.infiniteBusy,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(text = routeHeadline(route), style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.width(8.dp))
+                    if (route.rotating) {
+                        Badge("rotating")
+                    } else if (route.recovering) {
+                        Badge("recovering")
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                InfoRow("Mode", modeLabel(route.mode).ifBlank { "None" }, highlight = true)
+                InfoRow("Exit IP", route.ip ?: "not checked yet", mono = true)
+                InfoRow("Engine link", if (route.engine) "connected" else "offline")
+                InfoRow("Tunnel", if (route.warpReady) "wireproxy ready" else "not in this build")
+                if (route.note.isNotBlank()) InfoRow("Last step", route.note)
+                route.detail?.let { InfoRow("Detail", it) }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        if (!route.available) {
+            Text(
+                text = "This APK does not carry the route engine. The app still chats through whatever connection the phone has.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                lineHeight = 18.sp,
+            )
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip(
+                    label = "Auto",
+                    selected = route.autoRoute,
+                    onClick = { vm.setInfiniteMode("AUTO") },
+                )
+                Chip(
+                    label = "Keep rotating",
+                    selected = route.rotateForever,
+                    onClick = { vm.setInfiniteRotateForever(!route.rotateForever) },
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+            SectionLabel("route")
+            Segmented(
+                options = INFINITE_MODES.map { modeLabel(it) },
+                selected = INFINITE_MODES.indexOf(route.mode.uppercase()),
+                onSelect = { index -> vm.setInfiniteMode(INFINITE_MODES[index]) },
+            )
+
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PrimaryAction(
+                    text = if (ui.infiniteBusy) "Working" else "New IP",
+                    modifier = Modifier.weight(1f),
+                    enabled = route.running && !ui.infiniteBusy,
+                    loading = ui.infiniteBusy,
+                    minHeight = 48,
+                ) { vm.infiniteNewIp() }
+                GhostAction(
+                    text = "Stop",
+                    modifier = Modifier.weight(0.6f),
+                    minHeight = 48,
+                    enabled = !ui.infiniteBusy,
+                ) { vm.infiniteStop() }
+            }
+            if (ui.infiniteBusy) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "A new address takes a few seconds; keep the app open.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Auto-rotate on a spent route", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = "When the free model answers limit, the engine changes the IP and resumes the same chat.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        lineHeight = 16.sp,
+                    )
+                }
+                Switch(
+                    checked = route.autoRoute,
+                    enabled = !ui.infiniteBusy,
+                    onCheckedChange = { vm.setInfiniteAutoRoute(it) },
+                )
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+        SectionLabel("server")
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(18.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(Modifier.padding(14.dp)) {
                 InfoRow("Server", ui.config?.host ?: "not connected", mono = true, highlight = true)
                 InfoRow("Version", info?.version ?: "unknown")
-                InfoRow("PID", info?.pid?.toString() ?: "—", mono = true)
+                InfoRow("PID", info?.pid?.toString() ?: "-", mono = true)
                 InfoRow("Stream", if (ui.streamConnected) "connected" else "disconnected")
-                InfoRow("Latency", ui.latency?.let { Fmt.duration(it) } ?: "measuring…")
+                InfoRow("Latency", ui.latency?.let { Fmt.duration(it) } ?: "measuring.")
                 info?.urls?.takeIf { it.isNotEmpty() }?.let { urls ->
                     InfoRow("URLs", urls.joinToString("\n"), mono = true)
                 }
@@ -188,6 +319,9 @@ fun InfiniteSheet(vm: AppViewModel) {
             OutlinedButton(onClick = { vm.openEngineSheet() }, shape = RoundedCornerShape(14.dp)) {
                 Text("Engine")
             }
+            OutlinedButton(onClick = { vm.refreshInfinite() }, shape = RoundedCornerShape(14.dp)) {
+                Text("Refresh")
+            }
         }
 
         Spacer(Modifier.height(18.dp))
@@ -196,7 +330,7 @@ fun InfiniteSheet(vm: AppViewModel) {
         val usage = ui.usage
         if (usage.isNullOrBlank()) {
             Text(
-                text = "This server does not report usage limits. When a provider limit hits, the Infinite engine rotates the route and resumes the same session; the app keeps streaming through it.",
+                text = "This server does not report usage limits. When a provider limit hits, the route engine on this phone changes the IP and resumes the same chat.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 lineHeight = 18.sp,
@@ -209,7 +343,7 @@ fun InfiniteSheet(vm: AppViewModel) {
         SectionLabel("engine notes")
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "Rotation, tunnels and Auto live in the engine that runs on this phone or on your server. The app surfaces state and keeps the stream alive; it never proxies your prompts.",
+            text = "The route engine runs in its own process on this phone. Every request the OpenCode engine makes goes through its loopback gate, so a rotation needs no restart and no PC.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             lineHeight = 18.sp,

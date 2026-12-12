@@ -1,0 +1,343 @@
+package ai.ocinfinity.mobile
+
+import android.content.Context
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.io.File
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.util.concurrent.TimeUnit
+
+/**
+ * The phone's own route engine: `infinite-core`, the same crate the desktop app
+ * links, running as a daemon next to the Node engine.
+ *
+ * The daemon owns the loopback proxy gate (port 18120) the engine points at, the
+ * modes (WARP through the bundled `wireproxy`, Psiphon, Lantern, Tor, a custom
+ * proxy, or none), the IP watch that sees a free-limit answer and rotates, and
+ * the session resume. The app talks to it over a small JSON API on loopback.
+ *
+ * It is a separate process so a stuck tunnel or a rotation that takes minutes
+ * cannot stall the UI or the engine process.
+ */
+object InfiniteDaemon {
+    const val PORT = 18121
+    const val GATE = "http://127.0.0.1:18120"
+    const val BINARY = "liboc_infinite_exec.so"
+
+    private const val START_TIMEOUT_MS = 12_000L
+    private const val GATE_TIMEOUT_MS = 8_000L
+
+    private val JSON = "application/json; charset=utf-8".toMediaType()
+
+    /** Short calls: health, state, stop. */
+    private val shortClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(700, TimeUnit.MILLISECONDS)
+            .readTimeout(1_500, TimeUnit.MILLISECONDS)
+            .callTimeout(2_500, TimeUnit.MILLISECONDS)
+            .build()
+    }
+
+    /** Mode switches and New IP run for minutes by design. */
+    private val longClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(2, TimeUnit.SECONDS)
+            .readTimeout(0, TimeUnit.MILLISECONDS)
+            .callTimeout(0, TimeUnit.MILLISECONDS)
+            .build()
+    }
+
+    @Volatile
+    private var process: Process? = null
+
+    @Volatile
+    private var appContext: Context? = null
+
+    @Volatile
+    private var authToken: String? = null
+
+    @Volatile
+    var lastError: String? = null
+        private set
+
+    fun binary(context: Context): File = File(context.applicationInfo.nativeLibraryDir, BINARY)
+
+    fun available(context: Context): Boolean = binary(context).let { it.isFile && it.canExecute() }
+
+    fun running(): Boolean = process?.isAlive == true
+
+    fun logFile(context: Context): File = File(context.filesDir, "infinite.log")
+
+    private fun token(context: Context): String = Prefs(context).infiniteToken
+
+    private fun url(path: String): String = "http://127.0.0.1:$PORT$path"
+
+    private fun request(app: Context, path: String): Request.Builder =
+        Request.Builder()
+            .url(url(path))
+            .header("Authorization", "Bearer ${token(app)}")
+
+    // ---------------- process ----------------
+
+    /**
+     * Starts the daemon unless it already answers. Safe to call on every engine
+     * start: an engine adopted from a previous app process brings its daemon
+     * with it.
+     */
+    @Synchronized
+    fun start(context: Context): Result<Unit> {
+        lastError = null
+        appContext = context.applicationContext
+        authToken = token(context)
+        if (health(context)) return Result.success(Unit)
+        if (!available(context)) {
+            lastError = "This build has no route engine"
+            return Result.failure(IllegalStateException(lastError))
+        }
+        return try {
+            val home = context.filesDir.absolutePath
+            val native = context.applicationInfo.nativeLibraryDir
+            val env = linkedMapOf(
+                "HOME" to home,
+                "PATH" to "$home/bin:/system/bin:/system/xbin",
+                "TMPDIR" to context.cacheDir.absolutePath,
+                "LD_LIBRARY_PATH" to native,
+                "OC_HOME" to home,
+                "OC_ENGINE_PORT" to EngineRuntime.PORT.toString(),
+                "OC_ENGINE_URL" to EngineRuntime.LOCAL_URL,
+                "OC_ENGINE_TOKEN" to Prefs(context).localToken,
+                "OC_INFINITE_TOKEN" to token(context),
+                "OC_INFINITE_PORT" to PORT.toString(),
+            )
+            EngineRuntime.certificate(context).takeIf { it.isFile }?.let {
+                env["SSL_CERT_FILE"] = it.absolutePath
+                env["SSL_CERT_DIR"] = it.parentFile?.absolutePath.orEmpty()
+            }
+
+            val builder = ProcessBuilder(binary(context).absolutePath)
+                .directory(context.filesDir)
+                .redirectErrorStream(true)
+            env.forEach { (name, value) -> builder.environment()[name] = value }
+
+            val started = builder.start()
+            process = started
+            pumpLog(context, started)
+
+            if (!awaitHealth(context, START_TIMEOUT_MS)) {
+                val detail = tail(context).ifBlank { "The route engine did not answer on port $PORT" }
+                lastError = detail
+                stop()
+                return Result.failure(IllegalStateException(detail))
+            }
+            if (!awaitGate(GATE_TIMEOUT_MS)) {
+                // A daemon without its gate would send the engine's traffic
+                // through a dead proxy: report it instead of hiding it.
+                lastError = "The route engine is up but its proxy gate is not"
+                return Result.failure(IllegalStateException(lastError))
+            }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            lastError = e.message ?: e.javaClass.simpleName
+            Result.failure(e)
+        }
+    }
+
+    @Synchronized
+    fun stop() {
+        val app = appContext
+        val bearer = authToken
+        if (app != null && bearer != null && process?.isAlive == true) {
+            runCatching {
+                val request = Request.Builder()
+                    .url(url("/shutdown"))
+                    .header("Authorization", "Bearer $bearer")
+                    .post(JSONObject().toString().toRequestBody(JSON))
+                    .build()
+                shortClient.newCall(request).execute().use { }
+            }
+        }
+        val running = process
+        if (running != null) {
+            if (!running.waitFor(2, TimeUnit.SECONDS)) running.destroy()
+            if (running.isAlive && !running.waitFor(1, TimeUnit.SECONDS)) running.destroyForcibly()
+        }
+        process = null
+    }
+
+    fun restart(context: Context): Result<Unit> {
+        stop()
+        return start(context)
+    }
+
+    private fun pumpLog(context: Context, started: Process) {
+        val log = logFile(context)
+        val thread = Thread({
+            try {
+                var out = java.io.FileOutputStream(log, true)
+                try {
+                    val buffer = ByteArray(8 * 1024)
+                    started.inputStream.use { input ->
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            out.write(buffer, 0, read)
+                            out.flush()
+                            if (log.length() > EngineLog.LIMIT) {
+                                out.close()
+                                EngineLog.trim(log)
+                                out = java.io.FileOutputStream(log, true)
+                            }
+                        }
+                    }
+                } finally {
+                    runCatching { out.close() }
+                }
+            } catch (_: Exception) {
+                // The daemon exited; the caller reports it.
+            }
+        }, "infinite-log")
+        thread.isDaemon = true
+        thread.start()
+    }
+
+    fun tail(context: Context, lines: Int = 24): String = runCatching {
+        val log = logFile(context)
+        if (!log.isFile) "" else log.readLines().takeLast(lines).joinToString("\n").takeLast(4000)
+    }.getOrElse { "" }
+
+    // ---------------- API ----------------
+
+    fun health(context: Context): Boolean = runCatching {
+        shortClient.newCall(request(context, "/health").get().build()).execute().use { response ->
+            response.isSuccessful
+        }
+    }.getOrElse { false }
+
+    /** A daemon whose gate is bound: the engine may be started against it. */
+    fun gateReady(context: Context): Boolean = runCatching {
+        shortClient.newCall(request(context, "/health").get().build()).execute().use { response ->
+            response.isSuccessful && JSONObject(response.body?.string().orEmpty()).optBoolean("gate")
+        }
+    }.getOrElse { false }
+
+    private fun awaitHealth(context: Context, timeoutMs: Long): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (!running()) return false
+            if (health(context)) return true
+            Thread.sleep(120)
+        }
+        return false
+    }
+
+    private fun awaitGate(timeoutMs: Long): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (gateOpen()) return true
+            Thread.sleep(120)
+        }
+        return false
+    }
+
+    /** The gate is loopback-only, so a plain socket is enough. */
+    private fun gateOpen(): Boolean = runCatching {
+        Socket().use { socket ->
+            socket.connect(InetSocketAddress("127.0.0.1", 18120), 200)
+        }
+        true
+    }.getOrElse { false }
+
+    fun state(context: Context): InfiniteState {
+        val available = available(context)
+        return runCatching {
+            shortClient.newCall(request(context, "/state").get().build()).execute().use { response ->
+                val body = JSONObject(response.body?.string().orEmpty())
+                if (!response.isSuccessful || !body.optBoolean("ok", true)) {
+                    return InfiniteState(available, running(), detail = body.optString("message"))
+                }
+                val warp = body.optJSONObject("warp")
+                InfiniteState(
+                    available = available,
+                    running = true,
+                    mode = body.optString("mode", "NONE"),
+                    ip = body.optString("ip").takeIf { it.isNotBlank() },
+                    auto = body.optBoolean("auto", true),
+                    autoRoute = body.optBoolean("autoRoute"),
+                    warpEngine = body.optString("warpEngine"),
+                    attempts = body.optInt("attempts"),
+                    rotateForever = body.optBoolean("rotateForever"),
+                    rotating = body.optBoolean("rotating"),
+                    recovering = body.optBoolean("recovering"),
+                    engine = body.optBoolean("engine"),
+                    note = body.optString("note"),
+                    warpReady = warp?.optBoolean("ok") == true,
+                    detail = null,
+                )
+            }
+        }.getOrElse {
+            InfiniteState(
+                available = available,
+                running = running(),
+                detail = if (available) "The route engine is not answering" else "This build has no route engine",
+            )
+        }
+    }
+
+    /** `POST /mode`: AUTO, WARP, PSIPHON, LANTERN, TOR, PROXY, SOCKS or NONE. */
+    fun setMode(context: Context, mode: String): JSONObject =
+        post(context, "/mode", JSONObject().put("mode", mode), long = true)
+
+    /** `POST /new-ip`: rotates the route in use and tests the new address. */
+    fun newIp(context: Context): JSONObject = post(context, "/new-ip", JSONObject(), long = true)
+
+    /** `POST /options`: merge the given keys into the saved options. */
+    fun setOptions(context: Context, patch: JSONObject): JSONObject =
+        post(context, "/options", patch, long = false)
+
+    /** `POST /stop`: cancels a rotation or a switch in flight. */
+    fun stopAction(context: Context): JSONObject = post(context, "/stop", JSONObject(), long = false)
+
+    private fun post(context: Context, path: String, body: JSONObject, long: Boolean): JSONObject {
+        val client = if (long) longClient else shortClient
+        val request = request(context, path)
+            .post(body.toString().toRequestBody(JSON))
+            .build()
+        return runCatching {
+            client.newCall(request).execute().use { response ->
+                val text = response.body?.string().orEmpty()
+                runCatching { JSONObject(text) }.getOrElse {
+                    JSONObject().put("ok", false).put("message", "The route engine sent no answer")
+                }
+            }
+        }.getOrElse {
+            JSONObject().put("ok", false).put("message", it.message ?: it.javaClass.simpleName)
+        }
+    }
+}
+
+/**
+ * What the Infinite panel shows. `available` is the build, `running` the daemon,
+ * `gate` the proxy the engine is pointed at, `mode`/`ip` the route in use.
+ */
+data class InfiniteState(
+    val available: Boolean = false,
+    val running: Boolean = false,
+    val mode: String = "NONE",
+    val ip: String? = null,
+    val auto: Boolean = true,
+    val autoRoute: Boolean = false,
+    val warpEngine: String = "",
+    val attempts: Int = 0,
+    val rotateForever: Boolean = false,
+    val rotating: Boolean = false,
+    val recovering: Boolean = false,
+    val engine: Boolean = false,
+    val note: String = "",
+    val warpReady: Boolean = false,
+    val busy: Boolean = false,
+    val detail: String? = null,
+)
