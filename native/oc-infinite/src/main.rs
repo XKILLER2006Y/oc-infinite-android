@@ -365,7 +365,11 @@ fn dispatch(mut req: tiny_http::Request, ctx: &Ctx) {
             let _ = shutdown_children();
             let _ = watch::runtime().block_on(infinite_core::warp_direct::stop());
             send(req, 200, json!({ "ok": true, "message": "stopping" }));
-            std::process::exit(0);
+            // The reply has to reach the caller before this process goes away.
+            std::thread::spawn(|| {
+                std::thread::sleep(Duration::from_millis(120));
+                std::process::exit(0);
+            });
         }
         _ => send(req, 404, json!({ "ok": false, "message": "not found" })),
     }

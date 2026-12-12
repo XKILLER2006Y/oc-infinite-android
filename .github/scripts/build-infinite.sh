@@ -54,7 +54,7 @@ fi
 toolchain="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
 [ -x "$toolchain/$clang" ] || { echo "missing NDK clang: $toolchain/$clang" >&2; exit 2; }
 
-if [ ! -d "$upstream/crates/infinite-core" ]; then
+if [ ! -d "$upstream/opencode-app/crates/infinite-core" ]; then
   rm -rf "$upstream"
   mkdir -p "$(dirname "$upstream")"
   git clone --quiet --depth 1 --branch "$infinite_ref" "$upstream_url" "$upstream"

@@ -20,8 +20,8 @@ OLD = '} else if cfg!(target_os = "linux") {'
 NEW = '} else if cfg!(any(target_os = "linux", target_os = "android")) {'
 
 TARGETS = {
-    "crates/infinite-core/src/engine/warp.rs": 1,
-    "crates/infinite-core/src/warp_direct.rs": 1,
+    "opencode-app/crates/infinite-core/src/engine/warp.rs": 1,
+    "opencode-app/crates/infinite-core/src/warp_direct.rs": 1,
 }
 
 
