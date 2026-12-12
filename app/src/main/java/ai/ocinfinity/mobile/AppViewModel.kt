@@ -48,6 +48,11 @@ data class UiState(
     val dynamic: Boolean = false,
     val workdir: String = "",
     val allFiles: Boolean = false,
+    val engineVersion: String? = null,
+    val engineUpdate: EngineUpdater.Release? = null,
+    val engineUpdateStatus: String? = null,
+    val engineUpdateBusy: Boolean = false,
+    val engineUpdating: Boolean = false,
     val providerKeys: Map<String, String> = emptyMap(),
     val streamConnected: Boolean = false,
     val latency: Long? = null,
@@ -881,6 +886,57 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         ui = ui.copy(allFiles = StorageAccess.hasAllFiles(getApplication()))
     }
 
+    /** The bundle on disk is what runs, not the APK's stamped copy. */
+    fun checkEngineUpdate() {
+        if (ui.engineUpdateBusy || ui.engineUpdating) return
+        ui = ui.copy(engineUpdateBusy = true, engineUpdateStatus = null)
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val installed = withContext(Dispatchers.IO) { EngineRuntime.bundleVersion(app) }
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    EngineUpdater.newest(EngineUpdater.fetch(), installed?.let { EngineUpdater.version(it) })
+                }
+            }
+            ui = ui.copy(
+                engineVersion = installed,
+                engineUpdateBusy = false,
+                engineUpdate = result.getOrNull(),
+                engineUpdateStatus = result.fold(
+                    onSuccess = { release ->
+                        if (release == null) "No newer engine · ${installed ?: "unknown"}" else "${release.tag} is available"
+                    },
+                    onFailure = { "Check failed: ${it.message ?: it.javaClass.simpleName}" },
+                ),
+            )
+        }
+    }
+
+    fun installEngineUpdate() {
+        val release = ui.engineUpdate ?: return
+        if (ui.engineUpdating) return
+        ui = ui.copy(engineUpdating = true, engineUpdateStatus = "Downloading ${release.tag}…")
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val result = withContext(Dispatchers.IO) { EngineUpdater.install(app, release) }
+            val installed = withContext(Dispatchers.IO) { EngineRuntime.bundleVersion(app) }
+            ui = ui.copy(
+                engineUpdating = false,
+                engineVersion = installed,
+                engineUpdate = null,
+                engineUpdateStatus = result.fold(
+                    onSuccess = { tag -> "Installed $tag" },
+                    onFailure = { "Install failed: ${it.message}" },
+                ),
+            )
+            if (result.isSuccess) {
+                credentialRepairTried = false
+                probeEngine()
+                reconnect()
+            }
+        }
+    }
+
     fun openInfinite() {
         ui = ui.sheet("infinite")
         measureLatency()
@@ -920,7 +976,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openSettings() {
-        ui = ui.sheet("settings")
+        ui = ui.sheet("settings").copy(engineVersion = EngineRuntime.bundleVersion(getApplication()))
         probeEngine()
         probeStorage()
     }

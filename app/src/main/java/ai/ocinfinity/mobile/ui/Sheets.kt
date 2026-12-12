@@ -359,6 +359,33 @@ fun SettingsSheet(vm: AppViewModel) {
         }
 
         Spacer(Modifier.height(18.dp))
+        SectionLabel("engine updates")
+        Spacer(Modifier.height(8.dp))
+        InfoRow("Installed", ui.engineVersion ?: "bundled")
+        Text(
+            text = ui.engineUpdateStatus
+                ?: "The engine is a Node bundle, so it can move without a new APK. Updates download from this project's engine releases and restart the server.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+            OutlinedButton(
+                onClick = { vm.checkEngineUpdate() },
+                enabled = !ui.engineUpdateBusy && !ui.engineUpdating,
+                shape = RoundedCornerShape(14.dp),
+            ) { Text(if (ui.engineUpdateBusy) "Checking…" else "Check for updates") }
+            val update = ui.engineUpdate
+            if (update != null) {
+                OutlinedButton(
+                    onClick = { vm.installEngineUpdate() },
+                    enabled = !ui.engineUpdating,
+                    shape = RoundedCornerShape(14.dp),
+                ) { Text(if (ui.engineUpdating) "Installing…" else "Install ${update.tag}") }
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
         SectionLabel("model providers")
         Spacer(Modifier.height(6.dp))
         Text(

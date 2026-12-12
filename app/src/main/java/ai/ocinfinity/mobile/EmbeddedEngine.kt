@@ -260,12 +260,25 @@ object EngineRuntime {
         val dir = File(context.filesDir, "engine")
         val wanted = assetText(context, "engine/VERSION")
         val installedVersion = runCatching { File(dir, "VERSION").readText().trim() }.getOrNull()
+        // `.bundled` records which APK copy this install descends from. An
+        // engine downloaded by the updater keeps it, so a new APK can ship a
+        // different bundle without silently replacing the newer downloaded one.
+        val marker = File(dir, ".bundled")
+        val bundledInstalled = runCatching { marker.readText().trim() }.getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?: installedVersion
         val healthy = entry(context).isFile && entry(context).length() > 1_000_000L
+        // A downloaded engine is an override; only a still-bundled copy is
+        // replaced when the APK ships a different bundle.
+        val overridden = !installedVersion.isNullOrBlank() &&
+            !bundledInstalled.isNullOrBlank() &&
+            installedVersion != bundledInstalled
 
-        if (!healthy || (wanted != null && wanted != installedVersion)) {
+        if (!healthy || (wanted != null && wanted != bundledInstalled && !overridden)) {
             val tmp = File(context.filesDir, "engine.tmp")
             tmp.deleteRecursively()
             copyAsset(context, "engine", tmp)
+            if (wanted != null) File(tmp, ".bundled").writeText(wanted)
             if (File(tmp, "opencode.mjs").isFile) {
                 dir.deleteRecursively()
                 if (!tmp.renameTo(dir)) {

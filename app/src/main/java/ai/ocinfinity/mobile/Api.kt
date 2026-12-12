@@ -268,7 +268,10 @@ class Api(val config: ServerConfig) {
 
         /** Keeps the older prefix already on screen and swaps in the newest page. */
         fun mergeOlder(existing: List<ChatMessage>, newest: List<ChatMessage>): List<ChatMessage> {
-            if (existing.isEmpty() || newest.isEmpty()) return newest
+            // A blank page is a hiccup, not an empty conversation: keep what
+            // the user is already reading.
+            if (newest.isEmpty()) return existing
+            if (existing.isEmpty()) return newest
             val newestIds = HashSet<String>(newest.size)
             newest.forEach { newestIds.add(it.id) }
             val prefix = ArrayList<ChatMessage>()
