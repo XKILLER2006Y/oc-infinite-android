@@ -1,4 +1,33 @@
-# Verification — 1.6.0 (2026-12-12)
+# Verification
+
+<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 -->
+
+Every claim on this page names a run. `.github/scripts/check-evidence.sh` reads
+the marker above and asks GitHub for each run's conclusion, so a note cannot cite
+a run that failed or never happened. Historical failures stay in prose, where
+they belong: a red run and the fix it forced are part of the record.
+
+## 1.7.0 — branch `fix/audit-r1`
+
+Fifty-three findings from a read-only audit (`builds/audit/CONSOLIDATED.md`) are
+fixed one area per commit. Each commit gets its own `android` run, and the next
+one does not start until the previous one is green. Red runs are listed too.
+
+| Run | Commit | Result |
+|---|---|---|
+| [48966048286](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48966048286) | `0fddb8d` | success — copy label, provider test discovers a free model instead of hardcoding one |
+| [48966680475](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48966680475) | `a415768` | success — chat: fixed cursor direction, stable merge key, single-flight send, follow-tail |
+| [48967006628](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48967006628) | `4e3c743` | success — pairing confirmation, sealed tokens with migration, durable sign-out |
+| [48967312529](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48967312529) | `f56ad5f` | **failure** — `EmbeddedEngine.kt:175` called `Process.pid()`, which is not in the Android compile stub |
+| [48967553485](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48967553485) | `8613caa` | success — the pid now comes from `/proc/<pid>/task/<pid>/children` |
+| [48967886104](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48967886104) | `05f9abb` | success — reduced motion re-read on resume, removal confirmation, 44 dp targets |
+| [48968242896](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48968242896) | `5c95aff` | **failure** — a test still asserted that only `127.0.0.1` counts as loopback |
+| [48968513205](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48968513205) | `80eca49` | success — all of 127/8 is loopback, `*.localhost` is not |
+
+The device matrix for 1.7.0 runs on the release commit and is written here only
+after it is green. `app-v1.7.0` is not tagged before that.
+
+## 1.6.0 — released (2026-12-12)
 
 Two claims carry this release: the terminal is a real VT cell grid, and the
 interface was rebuilt. Everything below was compiled and executed in GitHub
@@ -6,7 +35,7 @@ Actions; no build ran on a user machine. The physical OnePlus 11R (Android 17,
 arm64) was used before it went away, and it found two defects the emulator had
 not — both are recorded here, with logs in `docs/device-runs/`.
 
-## Runs
+### Runs
 
 | Run | Workflow | Commit / tag | Result |
 |---|---|---|---|
@@ -20,7 +49,7 @@ Earlier failures kept as history: [48954596731](https://github.com/XKILLER2006Y/
 [48954426220](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48954426220)
 (android, duplicate `terminal` field from the ViewModel rewrite).
 
-## Unit tests
+### Unit tests
 
 `test-reports` from run 48957691554:
 
@@ -37,7 +66,7 @@ folder that folded escape sequences into strings):
 - `Utf8StreamTest` (3): a multi-byte glyph split across frames survives.
 - `TerminalRunsTest` (2): cells collapse into styled runs, colour changes split.
 
-## Device tests
+### Device tests
 
 `device-evidence-34` and `device-evidence-36` from run 48958221833 report the
 same on both API levels:
@@ -52,7 +81,7 @@ TerminalFlowTest
 `RealProviderTest` skips itself when the free hosted model refuses the runner's
 IP; it reports SKIPPED rather than passing on an empty answer.
 
-### Terminal, end to end
+#### Terminal, end to end
 
 `TerminalFlowTest` opens a real PTY through the engine, writes
 `ESC[2J ESC[1;1H OC_VT_OK`, and asserts the *model's* first row — not a log line.
@@ -62,7 +91,7 @@ returns before Node binds the port. It passes on API 34 and 36.
 `PtyTest` keeps the 1.5.0 packaging proof green: the bionic `pty.node` loads,
 `forkpty` runs bash, exit code 0, probe file written.
 
-### What the phone caught
+#### What the phone caught
 
 The arm64 hardware run (CPH2487, Android 17, KernelSU root) ran the same 15-test
 suite and reported 4 failures — 11 passing, including the engine and PTY tests.
@@ -83,7 +112,7 @@ Raw output: `docs/device-runs/20261212-a17-findings-1.txt` and `-2.txt`.
 Both are the kind of defect a green emulator run alone would not have found,
 which is why the physical run stays in the record even though it failed.
 
-## Artifacts
+### Artifacts
 
 `app-v1.6.0`, published by run
 [48959537410](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48959537410):

@@ -1,0 +1,37 @@
+name: docs
+
+# android.yml ignores docs and markdown so a typo does not burn a 10-minute APK
+# build. That also meant a release note could claim a green run that never
+# happened. This job is the cheap half: it verifies the run ids that
+# docs/VERIFICATION.md cites, without compiling anything.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - "*.md"
+      - ".github/scripts/check-evidence.sh"
+      - ".github/workflows/docs.yml"
+  pull_request:
+    paths:
+      - "docs/**"
+      - "*.md"
+      - ".github/scripts/check-evidence.sh"
+      - ".github/workflows/docs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check cited runs are green
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/check-evidence.sh docs/VERIFICATION.md

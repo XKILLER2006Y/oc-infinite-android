@@ -53,15 +53,43 @@ optimization and a one-tap request to exempt the app. Foreground service plus
 exemption is what keeps a long build alive on OEM Android; without it, ColorOS
 and friends will freeze the engine the moment the screen sleeps.
 
+## Hardening
+
+The release also closes an audit of the whole app. The ones you can feel:
+
+- A pairing link now asks before it adds a server. Before, a link opened in a
+  browser could silently attach a server you did not choose.
+- Removing a saved server asks first, and signing out stays signed out.
+- Server tokens are sealed with the Android keystore rather than left in plain
+  preferences; an existing install migrates on first read.
+- A failed engine update rolls back instead of leaving a half-swapped bundle,
+  and a stale port from a killed engine is reclaimed instead of blocking start.
+- A permission banner disappears once anyone answers it, and two different
+  sessions can no longer overwrite each other's notification.
+- Reduced motion is honoured without restarting the app, SHOW/HIDE and the
+  remove button meet the 44 dp touch target, and the status dot only pulses
+  while the engine is actually starting.
+
 ## Verification
 
 Every build in this release ran in GitHub Actions; nothing was compiled on a
-user machine.
+user machine, and nothing here is hand-counted.
 
-- Unit tests: 118, 0 failures.
-- Device matrix: API 34 and API 36, 18 instrumented tests each, 0 failures, 1
-  documented skip (`RealProviderTest` when the free hosted model refuses the
-  runner's IP).
+- Unit tests and both APKs: the `android` run for the release commit. It also
+  asserts that the APK really carries the Node runtime, bash, ripgrep, git,
+  both `pty.node` builds and the CA bundle before the artifact is uploaded.
+- Device matrix: API 34 and API 36, the instrumented suite on the release
+  commit. Its run ID and the test counts are in `docs/VERIFICATION.md`.
 
-Full run IDs, commit, artifact hashes and the two defects the physical Android 17
+The engine bundle and both Node runtimes are pinned by SHA-256 and verified
+before they are unpacked into the APK, so a replaced or truncated release asset
+fails the build instead of shipping. The CA bundle is vendored in the repository
+for the same reason: what the build reads is what you can audit.
+
+`app-release.apk` is a **debug-key-signed sideload build** with minification
+off, not a store-ready signature. The keystore is generated fresh on every CI
+run, so installing over an older build may require an uninstall first. That is
+deliberate: this project builds for its own users, not for an app store.
+
+Run IDs, the commit, artifact hashes and the two defects the physical Android 17
 phone caught in 1.6.0 are in `docs/VERIFICATION.md`.
