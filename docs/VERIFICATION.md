@@ -1,6 +1,6 @@
 # Verification
 
-<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 48968513205 48968811816 48969095898 48969496405 48969824048 48970719041 48970719202 48972736585 48973065051 48974242442 48974242470 48974399068 48974398956 48975325285 48975325338 48980472940 48980472934 48988004846 48988304337 48989104294 48990814552 48990814579 48990814590 48992078637 48992090700 48992090728 -->
+<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 48968513205 48968811816 48969095898 48969496405 48969824048 48970719041 48970719202 48972736585 48973065051 48974242442 48974242470 48974399068 48974398956 48975325285 48975325338 48980472940 48980472934 48988004846 48988304337 48989104294 48990814552 48990814579 48990814590 48992078637 48992090700 48992090728 48996412020 48996825147 48997255931 48997828043 48997828072 48998140220 48998140251 -->
 
 Every claim on this page names a run. `.github/scripts/check-evidence.sh` reads
 the marker above and asks GitHub for each run's conclusion, so a note cannot cite
@@ -25,6 +25,36 @@ PROXY and SOCKS use.
 | [48996419359](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48996419359) | `86ce0b6` | **failure** - host test: `curl_fetch` returned the raw `%{http_code}` because the substitution lived in the shim |
 | [48996825147](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48996825147) | `8f777b2` | success - host tests and both ABI daemon builds; the write-out is completed inside the tested fetch |
 | [48997255931](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48997255931) | `infinite-v0.1.1` | success - host tests, both ABI builds, published the route engine assets |
+| [48997828043](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48997828043) | `50033a3` | success - unit tests and both APKs with `infinite-v0.1.1` pinned |
+| [48998140220](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48998140220) | `app-v1.8.1` | success - the tag build published both APKs, `CN=OC Infinite`, both route binaries asserted |
+| [48998140251](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48998140251) | `app-v1.8.1` | success - the tag commit's device matrix, **31 tests per API, 0 failures, 1 skip** |
+
+### Artifacts
+
+`app-v1.8.1`, published by run
+[48998140220](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48998140220):
+
+| Asset | Bytes | SHA-256 |
+|---|---|---|
+| `app-release.apk` (arm64-v8a) | 97,823,132 | `848b5e48103329a8bcc6a41de3122999889ffa2399fc79d44291cfa2ddc47a01` |
+| `app-release-x86_64.apk` | 98,004,760 | `c8d63f2acfcf7ad9ab41a22b484360476a7edbaae770263e03cae885947ebda1` |
+
+The daemon inside the arm64 APK (`lib/arm64-v8a/liboc_infinite_exec.so`) is
+byte-identical to the `liboc_infinite_exec.so` in the published
+`infinite-v0.1.1` tarball: SHA-256
+`7be8e77793bb0e15e0ffd2368bc82e7d9740b79a96c7825d76dce355932b635f`.
+
+`releases/latest` reports `app-v1.8.1`. Package `1.8.1`, versionCode 11; the
+certificate is still `CN=OC Infinite`, so it installs over 1.8.0.
+
+### Not yet on hardware
+
+The OnePlus 11R was disconnected for this release too. Cold start, font and
+landscape, the terminal and the nine-minute screen-off soak remain valid for
+1.7.1 and are unaffected by the route engine, but rotation, `New IP`, a real
+free limit and the backgrounded-recovery path have not been run on a phone.
+`docs/DEVICE-CHECKLIST.md` carries the steps, including **Limit after a
+freeze**; until they are recorded, 1.8.1 is emulator- and host-tested only.
 
 ## 1.8.0 - the route engine on the phone
 
