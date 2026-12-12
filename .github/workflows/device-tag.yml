@@ -1,0 +1,16 @@
+name: device-tag
+
+# device.yml filters its main-branch push by path, so a tag would never reach it
+# and a release would cite the parent commit's matrix. This caller runs the same
+# matrix on the tag commit itself.
+on:
+  push:
+    tags:
+      - "app-*"
+
+permissions:
+  contents: read
+
+jobs:
+  matrix:
+    uses: ./.github/workflows/device.yml

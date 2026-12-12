@@ -7,6 +7,9 @@ name: device
 
 on:
   workflow_dispatch:
+  # Called by device-tag.yml on every app-* tag, so a release commit gets its own
+  # matrix instead of borrowing the parent commit's run.
+  workflow_call:
   push:
     branches: [main]
     paths:
