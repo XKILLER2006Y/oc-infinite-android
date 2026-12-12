@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit
 object EngineRuntime {
     const val PORT = 4096
     const val LOCAL_URL = "http://127.0.0.1:4096"
-    private const val LOG_LIMIT = 2_000_000L
+    private const val LOG_LIMIT = EngineLog.LIMIT
 
     @Volatile
     private var process: Process? = null
@@ -157,7 +157,6 @@ object EngineRuntime {
             )
                 .directory(workspace(context))
                 .redirectErrorStream(true)
-                .redirectOutput(ProcessBuilder.Redirect.appendTo(logFile(context)))
 
             EngineEnv.build(
                 home = home,
@@ -173,11 +172,13 @@ object EngineRuntime {
             val started = builder.start()
             process = started
             rememberPid(context, childPid())
+            pumpLog(context, started)
 
             // A missing library or a bad bundle dies in under a second. Surface
             // that as an error instead of letting the UI poll for six minutes.
             if (started.waitFor(900, TimeUnit.MILLISECONDS)) {
                 process = null
+                Thread.sleep(150) // let the pump finish the last bytes it read
                 lastError = tail(context).ifBlank { "The engine exited with code ${started.exitValue()}" }
                 return Result.failure(IllegalStateException(lastError))
             }
@@ -315,6 +316,44 @@ object EngineRuntime {
             old.delete()
             log.renameTo(old)
         }
+    }
+
+    /**
+     * Drains the engine's stdout into `engine.log` and trims it in place when it
+     * passes the cap. A direct redirect would let a long-running engine grow the
+     * file until the disk notices; this way the newest ~1 MB is always what is
+     * on disk.
+     */
+    private fun pumpLog(context: Context, started: Process) {
+        val log = logFile(context)
+        val thread = Thread({
+            var out: java.io.FileOutputStream? = null
+            try {
+                out = java.io.FileOutputStream(log, true)
+                val buffer = ByteArray(8 * 1024)
+                started.inputStream.use { input ->
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        out.write(buffer, 0, read)
+                        out.flush()
+                        if (log.length() > EngineLog.LIMIT) {
+                            // The stream's position is stale after truncation, so
+                            // close it, trim, and append from a fresh one.
+                            out.close()
+                            EngineLog.trim(log)
+                            out = java.io.FileOutputStream(log, true)
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                // The process died or the file went away; the caller reports it.
+            } finally {
+                runCatching { out?.close() }
+            }
+        }, "engine-log")
+        thread.isDaemon = true
+        thread.start()
     }
 
     /**
