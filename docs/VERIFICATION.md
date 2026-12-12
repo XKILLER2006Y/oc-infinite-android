@@ -1,6 +1,6 @@
 # Verification
 
-<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 48968513205 48968811816 48969095898 48969496405 48969824048 48970719041 48970719202 48972736585 48973065051 48974242442 48974242470 48974399068 48974398956 -->
+<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 48968513205 48968811816 48969095898 48969496405 48969824048 48970719041 48970719202 48972736585 48973065051 48974242442 48974242470 48974399068 48974398956 48975325285 48975325338 -->
 
 Every claim on this page names a run. `.github/scripts/check-evidence.sh` reads
 the marker above and asks GitHub for each run's conclusion, so a note cannot cite
@@ -22,6 +22,21 @@ run generated a fresh debug keystore so an update needed an uninstall.
 | [48974242470](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48974242470) | `f4ca6fb` | success — device matrix, both APIs |
 | [48974399068](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48974399068) | `496ef1c` | success — the credential test compiles and the APK is signed |
 | [48974398956](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48974398956) | `496ef1c` | success — **23 tests per API, 0 failures, 1 skip**, including the credential test |
+| [48975325285](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48975325285) | `app-v1.7.1` | success — the tag build published both APKs, signed `CN=OC Infinite` |
+| [48975325338](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48975325338) | `app-v1.7.1` | success — the tag commit's own device matrix, both APIs |
+
+### Artifacts
+
+`app-v1.7.1`, published by run
+[48975325285](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48975325285):
+
+| Asset | Bytes | SHA-256 |
+|---|---|---|
+| `app-release.apk` (arm64-v8a) | 89,700,698 | `15b66fbaf82e607fae6202e068ad3f06be1ad06174f5bae76c927b5656ebdd82` |
+| `app-release-x86_64.apk` | 89,153,684 | `822fc9fa10d912b497afc523464e8cdfee5331f0033d2311e47cac1c69f241f7` |
+
+`releases/latest` reports `app-v1.7.1`. The APK certificate is
+`CN=OC Infinite, O=OC Infinite, C=IN`, asserted by the build from 1.7.1 on.
 
 ### The engine no longer hands out its credentials
 
