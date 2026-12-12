@@ -1,6 +1,6 @@
 # Verification
 
-<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 -->
+<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 48968513205 48968811816 48969095898 48969496405 48969824048 48970719041 48970719202 -->
 
 Every claim on this page names a run. `.github/scripts/check-evidence.sh` reads
 the marker above and asks GitHub for each run's conclusion, so a note cannot cite
@@ -23,9 +23,36 @@ one does not start until the previous one is green. Red runs are listed too.
 | [48967886104](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48967886104) | `05f9abb` | success — reduced motion re-read on resume, removal confirmation, 44 dp targets |
 | [48968242896](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48968242896) | `5c95aff` | **failure** — a test still asserted that only `127.0.0.1` counts as loopback |
 | [48968513205](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48968513205) | `80eca49` | success — all of 127/8 is loopback, `*.localhost` is not |
+| [48968811816](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48968811816) | `730c7c2` | success — pinned engine digests, vendored CA, docs job runs |
+| [48969095898](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48969095898) | `88a5266` | success — code-block 44 dp targets, markdown render tests compile |
+| [48969496405](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48969496405) | `58315b0` | success — search responses are generation-guarded |
+| [48969824048](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48969824048) | `ed3c7be` | success — the merge commit builds |
+| [48969824101](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48969824101) | `ed3c7be` | **failure** — device matrix: `MessageCopyTest` still looked for the pre-rename `COPY` label |
+| [48970719041](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48970719041) | `abd3ea0` | success — the label is matched by prefix and every failure now prints the semantics tree |
 
-The device matrix for 1.7.0 runs on the release commit and is written here only
-after it is green. `app-v1.7.0` is not tagged before that.
+### Device matrix
+
+The matrix ran on `abd3ea0`, the commit this release is built from. The release
+tag adds documentation only; no app source differs.
+
+| API | Result |
+|---|---|
+| 34 | success — **22 tests, 0 failures, 0 errors, 1 skip** |
+| 36 | success — **22 tests, 0 failures, 0 errors, 1 skip** |
+
+Run [48970719202](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48970719202).
+`RealProviderTest` skips itself when the free hosted model refuses the runner's
+IP; it reports SKIPPED rather than passing on an empty answer.
+
+Suite: `AgentLoopTest`, `BatteryTest`, `ConnectScreenTest`, `EngineBootTest`,
+`MarkdownRenderTest`, `MessageCopyTest`, `NotificationTest`, `PtyTest`,
+`RealProviderTest`, `ShippedToolsTest`, `StorageTest`, `TerminalFlowTest`.
+
+`TerminalFlowTest` asserts more than a painted row: after a resize `stty size`
+reports the requested 30x100 grid, scrollback holds the lines that left the
+screen, `ED 3` empties it, and a backspace byte deletes a character through the
+real socket. `MarkdownRenderTest` renders a twelve-column table, a
+10,000-character code line and a fence inside a list.
 
 ## 1.6.0 — released (2026-12-12)
 

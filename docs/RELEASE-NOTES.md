@@ -80,8 +80,10 @@ user machine, and nothing here is hand-counted.
 - Unit tests and both APKs: the `android` run for the release commit. It also
   asserts that the APK really carries the Node runtime, bash, ripgrep, git,
   both `pty.node` builds and the CA bundle before the artifact is uploaded.
-- Device matrix: API 34 and API 36, the instrumented suite on the release
-  commit. Its run ID and the test counts are in `docs/VERIFICATION.md`.
+- Device matrix: API 34 and API 36, **22 instrumented tests each, 0 failures, 1
+  documented skip** (`RealProviderTest` when the free hosted model refuses the
+  runner's IP). Run
+  [48970719202](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48970719202).
 
 The engine bundle and both Node runtimes are pinned by SHA-256 and verified
 before they are unpacked into the APK, so a replaced or truncated release asset
