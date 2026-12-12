@@ -14,10 +14,21 @@ class ConnectScreenTest {
     @get:Rule
     val rule = createAndroidComposeRule<MainActivity>()
 
+    /**
+     * The activity draws a loading state before the first frame that has the
+     * hero, and `waitForIdle` returns during it. On a slower emulator the first
+     * assertion ran against that frame and found nothing. Wait for the screen
+     * rather than for idleness.
+     */
+    private fun awaitConnectScreen() {
+        rule.waitUntil(timeoutMillis = 20_000) {
+            rule.onAllNodesWithText("OPENCODE INFINITE").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
     @Test
     fun heroAndEngineCardRender() {
-        rule.waitForIdle()
-        rule.onNodeWithText("OPENCODE INFINITE").fetchSemanticsNode()
+        awaitConnectScreen()
         rule.onNodeWithText("Your agent.").fetchSemanticsNode()
         rule.onNodeWithText("On your phone.").fetchSemanticsNode()
         rule.onNodeWithText("ENGINE ON DEVICE").fetchSemanticsNode()
@@ -25,14 +36,14 @@ class ConnectScreenTest {
 
     @Test
     fun loopbackAddressIsShown() {
-        rule.waitForIdle()
+        awaitConnectScreen()
         val nodes = rule.onAllNodesWithText("127.0.0.1:4096").fetchSemanticsNodes()
         assertTrue("engine address should be on the connect screen", nodes.isNotEmpty())
     }
 
     @Test
     fun connectionControlsAreReachable() {
-        rule.waitForIdle()
+        awaitConnectScreen()
         rule.onNodeWithText("Connect to server").fetchSemanticsNode()
         rule.onNodeWithText("Pairing code").fetchSemanticsNode()
     }

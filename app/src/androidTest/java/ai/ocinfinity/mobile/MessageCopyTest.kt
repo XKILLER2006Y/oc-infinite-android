@@ -1,17 +1,18 @@
 package ai.ocinfinity.mobile
 
-import android.content.ClipboardManager
-import android.content.Context
 import ai.ocinfinity.mobile.ui.MessageItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.ClipboardManager
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.printToString
+import androidx.compose.ui.text.AnnotatedString
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -20,17 +21,25 @@ import org.junit.runner.RunWith
 
 /**
  * Copy is an affordance, not a string: the label must exist on a finished
- * answer, the tap must reach the clipboard, and the label must say it happened.
- * Runs against the real Compose text stack, so a broken modifier chain fails here
- * instead of only in a hand test.
+ * answer, the tap must hand the message to the clipboard, and the label must say
+ * it happened.
  *
- * The label is matched by prefix, because the wording is a design choice
- * ("COPY TEXT") and a test that pins the exact word fails on a copy edit instead
- * of on a broken control. Every failure carries the semantics tree, so the next
- * red run explains itself without a second round.
+ * The clipboard is a fake. From Android 10 the real one returns null to a window
+ * that is not focused, so reading it from a test asserted on the platform's
+ * policy instead of on this app: API 36 passed and API 34 failed on the same
+ * code. What belongs to us is the text we hand over, so that is what is checked.
  */
 @RunWith(AndroidJUnit4::class)
 class MessageCopyTest {
+
+    private class FakeClipboard : ClipboardManager {
+        var copied: String? = null
+        override fun setText(annotatedString: AnnotatedString) {
+            copied = annotatedString.text
+        }
+
+        override fun getText(): AnnotatedString? = copied?.let { AnnotatedString(it) }
+    }
 
     @get:Rule
     val compose = createComposeRule()
@@ -49,12 +58,15 @@ class MessageCopyTest {
 
     @Test
     fun assistantAnswerCopiesItsProse() {
+        val clipboard = FakeClipboard()
         compose.setContent {
-            MaterialTheme {
-                MessageItem(
-                    message = message("the build is fixed"),
-                    streaming = false,
-                )
+            CompositionLocalProvider(LocalClipboardManager provides clipboard) {
+                MaterialTheme {
+                    MessageItem(
+                        message = message("the build is fixed"),
+                        streaming = false,
+                    )
+                }
             }
         }
 
@@ -65,17 +77,11 @@ class MessageCopyTest {
         )
         labels[0].performClick()
 
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val clip = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        var copied: String? = null
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            copied = clip.primaryClip?.getItemAt(0)?.text?.toString()
-        }
         assertEquals(
-            "the copy control did not put the answer on the clipboard.\ntree:\n" +
+            "the copy control did not hand the answer over.\ntree:\n" +
                 compose.onRoot().printToString(),
             "the build is fixed",
-            copied,
+            clipboard.copied,
         )
         compose.onNodeWithText("COPIED", substring = true).assertExists()
     }
