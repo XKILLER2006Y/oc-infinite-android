@@ -117,10 +117,10 @@ class PtyTest {
             "t.onData(()=>{});" +
             "setTimeout(()=>{console.log('PROBE_OK');process.exit(0)},1200)" +
             "}catch(e){console.error('PROBE_FAIL',e&&e.stack||e);process.exit(7)}"
-        val process = ProcessBuilder(EngineRuntime.nativeBinary(context).absolutePath, "-e", script)
+        val builder = ProcessBuilder(EngineRuntime.nativeBinary(context).absolutePath, "-e", script)
             .redirectErrorStream(true)
-            .start()
-        env.forEach { (name, value) -> process.environment()[name] = value }
+        env.forEach { (name, value) -> builder.environment()[name] = value }
+        val process = builder.start()
         val output = runCatching { process.inputStream.bufferedReader().readText() }.getOrDefault("")
         process.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)
         return "exit=${process.exitValue()}\n${output.takeLast(1500)}"
