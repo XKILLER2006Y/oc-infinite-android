@@ -36,6 +36,9 @@ object Toolchain {
 
     /** Toybox sh is always present; it is the fallback when bash is missing. */
     fun systemSh(): String = "/system/bin/sh"
+
+    /** Toybox kill stops an engine orphaned by a previous app process. */
+    fun systemKill(): String = "/system/bin/kill"
 }
 
 /**

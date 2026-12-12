@@ -53,4 +53,18 @@ class ApiInputTest {
     fun `server host strips scheme and slash`() {
         assertEquals("10.0.0.5:4096", ServerConfig("id", "label", "http://10.0.0.5:4096/", "").host)
     }
+
+    @Test
+    fun `message query stays inside the server limit and asks newest first`() {
+        assertEquals("limit=200&order=desc", Api.messagesQuery(500))
+        assertEquals("limit=1&order=desc", Api.messagesQuery(0))
+        assertEquals("limit=75&order=desc", Api.messagesQuery(75))
+    }
+
+    @Test
+    fun `session query hides archived sessions and keeps search`() {
+        assertEquals("limit=80&order=desc&archived=false", Api.sessionsQuery(80, null))
+        assertEquals("limit=500&order=desc&archived=false", Api.sessionsQuery(500, ""))
+        assertTrue(Api.sessionsQuery(20, "fix build").endsWith("&search=fix+build"))
+    }
 }

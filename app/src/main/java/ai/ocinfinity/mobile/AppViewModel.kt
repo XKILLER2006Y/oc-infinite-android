@@ -72,6 +72,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var pollJob: Job? = null
     private var streamRetry = 0
     private var foreground = true
+    private var engineStartInFlight = false
+    private var credentialRepairTried = false
+    private var autoStartSuppressed = false
 
     var ui by mutableStateOf(initialState())
         private set
@@ -92,58 +95,116 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     init {
+        // A saved remote server can be probed right away. The on-device engine
+        // has to start first, so [probeEngine] owns that path and connects as
+        // soon as the loopback server answers.
         val active = ui.config
-        if (active != null) {
+        if (active != null && !Api.isLoopback(active.baseUrl)) {
             api = Api(active)
             boot()
         }
-        probeEngine()
+        probeEngine(autoStart = true)
     }
 
     // ---- on-device engine ----
 
-    fun probeEngine() {
+    fun probeEngine(autoStart: Boolean = false) {
         viewModelScope.launch {
             val state = withContext(Dispatchers.IO) { engine.probe() }
             val tools = withContext(Dispatchers.IO) { engine.toolchain() }
             ui = ui.copy(engine = state, tools = tools)
-            if (state.status == EngineStatus.Running && ui.config == null) {
-                val local = localConfig()
-                connect(local)
+            val local = ui.config?.let { Api.isLoopback(it.baseUrl) } ?: true
+            if (!local) return@launch
+            when (state.status) {
+                EngineStatus.Running -> {
+                    credentialRepairTried = false
+                    if (!ui.connected) connectLocalIfNeeded()
+                }
+
+                EngineStatus.Stopped, EngineStatus.Unknown -> {
+                    if (EngineRuntime.running()) {
+                        waitForEngine()
+                    } else if (autoStart) {
+                        startEngine(auto = true)
+                    }
+                }
+
+                EngineStatus.Starting -> {
+                    // A service-originated start has no UI waiter; adopt it.
+                    if (!engineStartInFlight) waitForEngine()
+                }
+
+                EngineStatus.Error -> {
+                    // The engine answers but with a credential from a previous
+                    // install (restore, backup). One restart re-seals it.
+                    val credential = state.detail?.contains("credential", ignoreCase = true) == true
+                    if (credential && !credentialRepairTried) {
+                        credentialRepairTried = true
+                        restartEngine()
+                    }
+                }
+
+                else -> Unit
             }
         }
     }
 
-    fun startEngine() {
+    fun startEngine(auto: Boolean = false) {
+        if (auto && autoStartSuppressed) return
+        if (engineStartInFlight) return
+        autoStartSuppressed = false
+        engineStartInFlight = true
         ui = ui.copy(engine = ui.engine.copy(busy = true))
         viewModelScope.launch {
-            val started = withContext(Dispatchers.IO) { engine.start() }
-            val tools = withContext(Dispatchers.IO) { engine.toolchain() }
-            ui = ui.copy(engine = started.copy(busy = false), tools = tools)
-            if (started.status == EngineStatus.Error || started.status == EngineStatus.NotInstalled) {
-                ui = ui.copy(toast = started.detail)
-                return@launch
+            try {
+                val started = withContext(Dispatchers.IO) { engine.start() }
+                val tools = withContext(Dispatchers.IO) { engine.toolchain() }
+                ui = ui.copy(engine = started.copy(busy = false), tools = tools)
+                if (started.status == EngineStatus.Error || started.status == EngineStatus.NotInstalled) {
+                    ui = ui.copy(toast = started.detail)
+                    return@launch
+                }
+                waitForEngine()
+            } finally {
+                engineStartInFlight = false
             }
-            waitForEngine()
         }
     }
 
     /** Stop, then start again, so a changed provider key or workdir applies. */
     fun restartEngine() {
+        if (engineStartInFlight) return
+        engineStartInFlight = true
         ui = ui.copy(engine = ui.engine.copy(busy = true))
         viewModelScope.launch {
-            val started = withContext(Dispatchers.IO) { engine.restart() }
-            val tools = withContext(Dispatchers.IO) { engine.toolchain() }
-            ui = ui.copy(engine = started.copy(busy = false), tools = tools)
-            if (started.status == EngineStatus.Error) {
-                ui = ui.copy(toast = started.detail)
-                return@launch
+            try {
+                val started = withContext(Dispatchers.IO) { engine.restart() }
+                val tools = withContext(Dispatchers.IO) { engine.toolchain() }
+                ui = ui.copy(engine = started.copy(busy = false), tools = tools)
+                if (started.status == EngineStatus.Error) {
+                    ui = ui.copy(toast = started.detail)
+                    return@launch
+                }
+                waitForEngine()
+            } finally {
+                engineStartInFlight = false
             }
-            waitForEngine()
         }
     }
 
+    private var engineWaitInFlight = false
+
     private suspend fun waitForEngine() {
+        if (engineWaitInFlight) return
+        engineWaitInFlight = true
+        try {
+            waitForEngineLoop()
+        } finally {
+            engineWaitInFlight = false
+        }
+    }
+
+    private suspend fun waitForEngineLoop() {
         val deadline = System.currentTimeMillis() + 3 * 60_000L
         var waited = 0L
         while (System.currentTimeMillis() < deadline) {
@@ -164,8 +225,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             )
             if (state.status == EngineStatus.Running) {
                 ui = ui.copy(tools = withContext(Dispatchers.IO) { engine.toolchain() })
-                val local = localConfig()
-                connect(local)
+                connectLocalIfNeeded()
                 return
             }
             val failure = EngineRuntime.lastError
@@ -199,7 +259,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
+    /** Connecting to the phone's own engine must not hijack a remote server. */
+    private fun connectLocalIfNeeded() {
+        if (ui.config == null || Api.isLoopback(ui.config!!.baseUrl)) connect(localConfig())
+    }
+
     fun stopEngine() {
+        autoStartSuppressed = true
         viewModelScope.launch {
             val state = withContext(Dispatchers.IO) { engine.stop() }
             ui = ui.copy(engine = state)
@@ -218,7 +284,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun connectLocal() {
-        connect(localConfig())
+        if (ui.engine.status == EngineStatus.Running || EngineRuntime.running()) {
+            connect(localConfig())
+        } else {
+            // No server to connect to yet: starting it ends in a local connect.
+            startEngine()
+        }
     }
 
     /** Keys are read by the engine at start; a restart applies a change. */
@@ -461,8 +532,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val messages = withContext(Dispatchers.IO) { api.messages(session.id) }
+                val fresh = withContext(Dispatchers.IO) { runCatching { api.session(session.id) }.getOrNull() }
                 val permissions = withContext(Dispatchers.IO) { api.permissions(session.id) }
-                val running = messages.lastOrNull()?.let { it.role == Role.Assistant && !it.completed } ?: false
+                // The session record knows whether the agent runs; the message
+                // list alone cannot tell a running agent from an empty session.
+                val running = fresh?.busy
+                    ?: (messages.lastOrNull()?.let { it.role == Role.Assistant && !it.completed } == true)
                 if (ui.session?.id == session.id) {
                     ui = ui.copy(
                         messages = messages,
@@ -470,6 +545,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         chatError = null,
                         permissions = permissions,
                         busy = running,
+                        session = fresh ?: ui.session,
                     )
                 }
             } catch (e: Exception) {
@@ -741,7 +817,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Keeps the surface honest after the app was backgrounded. */
     fun onResume() {
         foreground = true
-        probeEngine()
+        probeEngine(autoStart = true)
         if (ui.config == null) return
         if (!ui.streamConnected) startStream()
         startPolling()

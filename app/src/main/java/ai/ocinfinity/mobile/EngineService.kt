@@ -14,6 +14,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
+import java.util.concurrent.Executors
 
 /**
  * Keeps the embedded engine alive while the app is in the background.
@@ -22,29 +23,37 @@ import android.os.SystemClock
  * foreground service to survive Android's memory management. The service owns
  * the visible notification, restarts a dead engine with backoff, and forwards
  * an explicit stop to [EngineRuntime].
+ *
+ * Engine work never runs on the main thread: installing the bundle copies tens
+ * of megabytes and stopping waits on a process, and either would trip the
+ * input-dispatch watchdog in [onStartCommand] or in the watchdog itself.
  */
 class EngineService : Service() {
     private val handler = Handler(Looper.getMainLooper())
+    private val worker = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "oc-engine").apply { isDaemon = true }
+    }
+
     private var watching = false
     private var backoffMs = 5_000L
     private var nextAttemptAt = 0L
+    private var startInFlight = false
+    private var lastPublished: String? = null
+
+    @Volatile
     private var statusText = "Starting"
 
     private val watchdog = object : Runnable {
         override fun run() {
             if (!watching) return
-            val now = SystemClock.elapsedRealtime()
-            if (!EngineRuntime.running() && now >= nextAttemptAt) {
-                val result = EngineRuntime.start(this@EngineService)
-                if (result.isFailure) {
-                    backoffMs = (backoffMs * 2).coerceAtMost(60_000L)
-                    statusText = "Restarting after an error"
-                } else {
-                    backoffMs = 5_000L
-                    statusText = "Running"
+            if (!EngineRuntime.running()) {
+                if (statusText == "Running") {
+                    statusText = "Restarting"
+                    updateNotification()
                 }
-                nextAttemptAt = SystemClock.elapsedRealtime() + backoffMs
-                updateNotification()
+                if (!startInFlight && SystemClock.elapsedRealtime() >= nextAttemptAt) {
+                    startEngine()
+                }
             }
             handler.postDelayed(this, 5_000L)
         }
@@ -65,26 +74,20 @@ class EngineService : Service() {
         if (intent?.action == ACTION_STOP) {
             watching = false
             handler.removeCallbacks(watchdog)
-            EngineRuntime.stop()
+            worker.execute { EngineRuntime.stop() }
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(NOTIFICATION_ID, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
-            startForeground(NOTIFICATION_ID, buildNotification())
-        }
+
+        startInForeground()
         // Also runs for a system restart (null intent) so a killed process
         // brings its engine back instead of leaving a dead notification.
         watching = true
-        val result = EngineRuntime.start(this)
-        statusText = if (result.isSuccess) "Running" else "Waiting for a retry"
-        backoffMs = 5_000L
-        nextAttemptAt = SystemClock.elapsedRealtime() + backoffMs
+        if (!startInFlight) startEngine()
+
         handler.removeCallbacks(watchdog)
-        handler.post(watchdog)
-        updateNotification()
+        handler.postDelayed(watchdog, 5_000L)
         return START_STICKY
     }
 
@@ -92,14 +95,48 @@ class EngineService : Service() {
         watching = false
         handler.removeCallbacks(watchdog)
         // The engine is this process's child, so a destroyed service leaves a
-        // stray server; stop it explicitly.
-        EngineRuntime.stop()
+        // stray server; stop it explicitly. The queue keeps a pending start
+        // ordered before the stop.
+        worker.execute { EngineRuntime.stop() }
+        worker.shutdown()
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    private fun startEngine() {
+        if (startInFlight) return
+        startInFlight = true
+        worker.execute {
+            val result = EngineRuntime.start(this)
+            handler.post {
+                startInFlight = false
+                if (result.isSuccess) {
+                    backoffMs = 5_000L
+                    statusText = "Running"
+                } else {
+                    backoffMs = (backoffMs * 2).coerceAtMost(60_000L)
+                    statusText = "Restarting after an error"
+                }
+                nextAttemptAt = SystemClock.elapsedRealtime() + backoffMs
+                updateNotification()
+            }
+        }
+    }
+
+    private fun startInForeground() {
+        val notification = buildNotification()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
     private fun updateNotification() {
+        val text = statusText
+        if (text == lastPublished) return
+        lastPublished = text
         runCatching {
             getSystemService(NotificationManager::class.java)
                 .notify(NOTIFICATION_ID, buildNotification())
@@ -126,6 +163,7 @@ class EngineService : Service() {
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setShowWhen(false)
             .addAction(
                 Notification.Action.Builder(
                     Icon.createWithResource(this, R.drawable.ic_stop),

@@ -27,6 +27,9 @@ echo "engine  <- $engine_tag"
 curl -fsSL -o "$tmp/engine.tar.gz" "$base/$engine_tag/oc-engine-android-arm64.tar.gz"
 mkdir -p "$app/assets/engine"
 tar -xzf "$tmp/engine.tar.gz" -C "$app/assets/engine"
+# The app compares this stamp with the installed bundle, so an APK update
+# carries a new engine instead of keeping the first one forever.
+printf '%s\n' "$engine_tag" > "$app/assets/engine/VERSION"
 
 echo "cacert  <- curl.se"
 curl -fsSL -o "$app/assets/cacert.pem" https://curl.se/ca/cacert.pem
@@ -43,6 +46,7 @@ done
 echo "=== checks ==="
 for required in \
   "$app/assets/engine/opencode.mjs" \
+  "$app/assets/engine/VERSION" \
   "$app/assets/cacert.pem" \
   "$app/jniLibs/arm64-v8a/libnode_exec.so" \
   "$app/jniLibs/x86_64/libnode_exec.so" \

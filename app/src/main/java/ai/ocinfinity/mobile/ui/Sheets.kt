@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -39,12 +41,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -212,7 +216,7 @@ fun SettingsSheet(vm: AppViewModel) {
     val version = remember {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull() ?: "1.3.0"
+        }.getOrNull() ?: "unknown"
     }
     Sheet(onDismiss = { vm.closeSettings() }) {
         SheetHeader(
@@ -301,25 +305,10 @@ fun SettingsSheet(vm: AppViewModel) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         ProviderKeys.ALL.forEach { spec ->
-            val saved = ui.providerKeys[spec.env].orEmpty()
-            OutlinedTextField(
-                value = saved,
-                onValueChange = { vm.setProviderKey(spec.env, it) },
-                placeholder = { Text(spec.label, fontSize = 13.sp) },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                trailingIcon = {
-                    if (saved.isNotBlank()) {
-                        TextButton(onClick = { vm.setProviderKey(spec.env, "") }) {
-                            Text("Clear", fontSize = 11.sp)
-                        }
-                    }
-                },
-                textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp),
+            ProviderKeyField(
+                spec = spec,
+                saved = ui.providerKeys[spec.env].orEmpty(),
+                onSave = { vm.setProviderKey(spec.env, it) },
             )
         }
 
@@ -382,6 +371,35 @@ fun SettingsSheet(vm: AppViewModel) {
             lineHeight = 18.sp,
         )
     }
+}
+
+@Composable
+private fun ProviderKeyField(spec: ProviderKeys.Spec, saved: String, onSave: (String) -> Unit) {
+    // Typing must not seal and write a Keystore blob per character. Keep a
+    // draft and save on Done or when the field loses focus.
+    var draft by remember(spec.env, saved) { mutableStateOf(saved) }
+    OutlinedTextField(
+        value = draft,
+        onValueChange = { draft = it },
+        placeholder = { Text(spec.label, fontSize = 13.sp) },
+        singleLine = true,
+        visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { onSave(draft) }),
+        trailingIcon = {
+            when {
+                draft != saved -> TextButton(onClick = { onSave(draft) }) { Text("Save", fontSize = 11.sp) }
+                saved.isNotBlank() -> TextButton(onClick = { draft = ""; onSave("") }) { Text("Clear", fontSize = 11.sp) }
+                else -> Unit
+            }
+        },
+        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+            .onFocusChanged { state -> if (!state.isFocused && draft != saved) onSave(draft) },
+    )
 }
 
 @Composable

@@ -69,6 +69,7 @@ jobs:
             lib/arm64-v8a/libgit_exec.so \
             lib/arm64-v8a/libgit_remote_http_exec.so \
             assets/engine/opencode.mjs \
+            assets/engine/VERSION \
             assets/cacert.pem; do
             grep -q " $entry" apk-contents.txt || { echo "MISSING $entry"; exit 1; }
             echo "ok $entry"

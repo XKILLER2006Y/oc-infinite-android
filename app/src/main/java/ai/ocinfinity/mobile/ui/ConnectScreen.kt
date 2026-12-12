@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -54,6 +55,12 @@ fun ConnectScreen(vm: AppViewModel) {
     var token by remember { mutableStateOf(ui.config?.token ?: "") }
     var pairingLink by remember { mutableStateOf("") }
     var showToken by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val version = remember(context) {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull().orEmpty()
+    }
 
     OcBackdrop {
         Column(
@@ -83,7 +90,7 @@ fun ConnectScreen(vm: AppViewModel) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Chip(label = "v1.0")
+                Chip(label = if (version.isBlank()) "mobile" else "v$version")
             }
 
             Spacer(Modifier.height(30.dp))

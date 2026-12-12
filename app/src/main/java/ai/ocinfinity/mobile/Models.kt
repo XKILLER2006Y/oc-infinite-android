@@ -69,8 +69,14 @@ data class SessionInfo(
 
         private fun readTokens(o: JSONObject?, input: Boolean): Long {
             if (o == null) return 0L
-            val keys = if (input) listOf("input", "prompt", "inputTokens", "cacheRead") else listOf("output", "completion", "outputTokens")
-            return keys.sumOf { o.optLong(it, 0L) }
+            val cache = o.objOrNull("cache")
+            return if (input) {
+                o.optLong("input", 0L) +
+                    (cache?.optLong("read", 0L) ?: 0L) +
+                    (cache?.optLong("write", 0L) ?: 0L)
+            } else {
+                o.optLong("output", 0L) + o.optLong("reasoning", 0L)
+            }
         }
     }
 }

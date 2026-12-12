@@ -44,18 +44,23 @@ class Api(val config: ServerConfig) {
     }
 
     fun sessions(search: String? = null, limit: Int = 60): List<SessionInfo> {
-        val query = StringBuilder("/api/session?limit=$limit&order=desc")
-        if (!search.isNullOrBlank()) {
-            query.append("&search=").append(URLEncoder.encode(search, "UTF-8"))
-        }
-        val root = JSONObject(call(query.toString()))
+        val root = JSONObject(call("/api/session?${sessionsQuery(limit, search)}"))
         return root.arrOrNull("data")?.objects()?.map { SessionInfo.fromJson(it) } ?: emptyList()
+    }
+
+    fun session(sessionID: String): SessionInfo {
+        val root = JSONObject(call("/api/session/$sessionID"))
+        return SessionInfo.fromJson(root.getJSONObject("data"))
     }
 
     fun createSession(title: String? = null, directory: String? = null): SessionInfo {
         val body = JSONObject().apply {
             if (title != null) put("title", title)
-            if (!directory.isNullOrBlank()) put("location", JSONObject().put("directory", directory))
+            // Location.PublicRef.directory is an absolute path; a relative or
+            // blank value is better omitted so the server picks its own default.
+            if (!directory.isNullOrBlank() && directory.startsWith("/")) {
+                put("location", JSONObject().put("directory", directory))
+            }
         }
         val root = JSONObject(call("/api/session", "POST", body.toString()))
         return SessionInfo.fromJson(root.getJSONObject("data"))
@@ -69,9 +74,14 @@ class Api(val config: ServerConfig) {
         call("/api/session/$sessionID", "PATCH", JSONObject().put("title", title).toString())
     }
 
-    fun messages(sessionID: String, limit: Int = 300): List<ChatMessage> {
-        val root = JSONObject(call("/api/session/$sessionID/message?limit=$limit"))
-        return root.arrOrNull("data")?.objects()?.mapNotNull { ChatMessage.fromJson(it) } ?: emptyList()
+    /**
+     * The server pages newest first and caps `limit` at 200, so ask for the
+     * newest page and flip it into transcript order.
+     */
+    fun messages(sessionID: String, limit: Int = 200): List<ChatMessage> {
+        val root = JSONObject(call("/api/session/$sessionID/message?${messagesQuery(limit)}"))
+        val newestFirst = root.arrOrNull("data")?.objects()?.mapNotNull { ChatMessage.fromJson(it) } ?: emptyList()
+        return newestFirst.asReversed()
     }
 
     fun prompt(sessionID: String, text: String, files: List<JSONObject> = emptyList()) {
@@ -229,6 +239,17 @@ class Api(val config: ServerConfig) {
     }
 
     companion object {
+        /** `limit` above 200 is a 400 on the server; the transcript asks newest-first. */
+        fun messagesQuery(limit: Int): String = "limit=${limit.coerceIn(1, 200)}&order=desc"
+
+        fun sessionsQuery(limit: Int, search: String?): String {
+            val query = StringBuilder("limit=${limit.coerceIn(1, 200)}&order=desc&archived=false")
+            if (!search.isNullOrBlank()) {
+                query.append("&search=").append(URLEncoder.encode(search, "UTF-8"))
+            }
+            return query.toString()
+        }
+
         /** Redeems a pairing code from `opencode pair` / the desktop "pair" action. */
         fun redeemPairing(baseUrl: String, code: String): String {
             val client = OkHttpClient.Builder()

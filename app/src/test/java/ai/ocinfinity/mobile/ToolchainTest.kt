@@ -41,6 +41,12 @@ class ToolchainTest {
     }
 
     @Test
+    fun stopUsesTheSystemKill() {
+        assertEquals("/system/bin/kill", Toolchain.systemKill())
+        assertTrue(Toolchain.isSystemLink(Toolchain.systemKill()))
+    }
+
+    @Test
     fun linkNamesAreUnique() {
         assertEquals(Toolchain.LINKS.size, Toolchain.LINKS.map { it.first }.toSet().size)
     }

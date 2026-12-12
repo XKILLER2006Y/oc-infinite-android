@@ -1,6 +1,10 @@
 package ai.ocinfinity.mobile
 
 import android.content.Context
+import okhttp3.Credentials
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.TimeUnit
@@ -10,10 +14,10 @@ import java.util.concurrent.TimeUnit
  *
  * Node ships as `libnode_exec.so` in the APK's native library directory, which
  * is the one place Android still lets an app exec from. The engine bundle is
- * copied out of assets on first run and served from the app's private storage.
- * bash, ripgrep and git ship the same way and are linked into `$HOME/bin`, so
- * the agent's shell, grep and git tools work on the phone. No Termux, no Linux
- * userland, no PC.
+ * copied out of assets on install and replaced when its stamped version
+ * changes, so an app update also updates the engine. bash, ripgrep and git ship
+ * the same way and are linked into `$HOME/bin`, so the agent's shell, grep and
+ * git tools work on the phone. No Termux, no Linux userland, no PC.
  */
 object EngineRuntime {
     const val PORT = 4096
@@ -23,6 +27,10 @@ object EngineRuntime {
     @Volatile
     private var process: Process? = null
 
+    /** An engine we did not spawn but that answers with this app's credential. */
+    @Volatile
+    private var adoptedPid: Long? = null
+
     @Volatile
     var lastError: String? = null
         private set
@@ -30,6 +38,14 @@ object EngineRuntime {
     @Volatile
     var toolchainError: String? = null
         private set
+
+    private val probeClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(500, TimeUnit.MILLISECONDS)
+            .readTimeout(900, TimeUnit.MILLISECONDS)
+            .callTimeout(1_500, TimeUnit.MILLISECONDS)
+            .build()
+    }
 
     fun nativeBinary(context: Context): File =
         File(context.applicationInfo.nativeLibraryDir, "libnode_exec.so")
@@ -49,7 +65,13 @@ object EngineRuntime {
     /** OpenSSL has no system trust store on Android, so the app ships its own. */
     fun certificate(context: Context): File = File(context.filesDir, "cacert.pem")
 
-    fun running(): Boolean = process?.let { it.isAlive } == true
+    fun running(): Boolean = process?.let { it.isAlive } == true || adoptedPid != null
+
+    /** The bundle tag the APK shipped, e.g. `engine-v0.1.0`. */
+    fun bundleVersion(context: Context): String? =
+        runCatching { File(File(context.filesDir, "engine"), "VERSION").readText().trim() }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() }
 
     /** What the agent's tools can actually execute right now. */
     fun toolStatus(context: Context): Map<String, Boolean> {
@@ -79,6 +101,22 @@ object EngineRuntime {
             if (!installed(context)) {
                 lastError = "The engine bundle is missing from this build"
                 return Result.failure(IllegalStateException(lastError))
+            }
+
+            // A previous app process can leave the engine running. Adopt it
+            // instead of spawning a second server that cannot bind the port.
+            when (val port = portStatus(context)) {
+                is Port.Ours -> {
+                    adoptedPid = port.pid
+                    return Result.success(Unit)
+                }
+
+                Port.Foreign -> {
+                    lastError = "Port $PORT is already in use by another process. Stop it and try again."
+                    return Result.failure(IllegalStateException(lastError))
+                }
+
+                Port.Free -> Unit
             }
             rotateLog(context)
 
@@ -132,7 +170,10 @@ object EngineRuntime {
     /** Stop, breathe, start again. Used after a provider-key change. */
     fun restart(context: Context): Result<Unit> {
         stop()
-        Thread.sleep(250)
+        val deadline = System.currentTimeMillis() + 2_500
+        while (System.currentTimeMillis() < deadline && portStatus(context) !is Port.Free) {
+            Thread.sleep(120)
+        }
         return start(context)
     }
 
@@ -143,6 +184,17 @@ object EngineRuntime {
             if (!running.waitFor(3, TimeUnit.SECONDS)) running.destroyForcibly()
         }
         process = null
+        adoptedPid?.let { pid ->
+            // Same uid, so toybox can signal the orphan. It is the engine this
+            // app started before Android killed the app process.
+            runCatching {
+                val kill = ProcessBuilder(Toolchain.systemKill(), "-TERM", pid.toString())
+                    .redirectErrorStream(true)
+                    .start()
+                kill.waitFor(1_500, TimeUnit.MILLISECONDS)
+            }
+        }
+        adoptedPid = null
     }
 
     fun tail(context: Context, lines: Int = 24): String {
@@ -198,17 +250,48 @@ object EngineRuntime {
         }
     }
 
+    /**
+     * Copies the engine bundle when it is missing or when the APK ships a new
+     * stamped version. The copy lands in `engine.tmp` and only replaces the
+     * live bundle after `opencode.mjs` is present, so an interrupted install
+     * can never leave a half-written engine.
+     */
     private fun installAssets(context: Context) {
-        if (!installed(context)) copyAsset(context, "engine", File(context.filesDir, "engine"))
-        val cert = certificate(context)
-        if (!cert.isFile) {
-            runCatching {
-                context.assets.open("cacert.pem").use { input ->
-                    cert.outputStream().use { output -> input.copyTo(output) }
+        val dir = File(context.filesDir, "engine")
+        val wanted = assetText(context, "engine/VERSION")
+        val installedVersion = runCatching { File(dir, "VERSION").readText().trim() }.getOrNull()
+        val healthy = entry(context).isFile && entry(context).length() > 1_000_000L
+
+        if (!healthy || (wanted != null && wanted != installedVersion)) {
+            val tmp = File(context.filesDir, "engine.tmp")
+            tmp.deleteRecursively()
+            copyAsset(context, "engine", tmp)
+            if (File(tmp, "opencode.mjs").isFile) {
+                dir.deleteRecursively()
+                if (!tmp.renameTo(dir)) {
+                    tmp.copyRecursively(dir, overwrite = true)
+                    tmp.deleteRecursively()
                 }
+            } else {
+                tmp.deleteRecursively()
+            }
+        }
+
+        val cert = certificate(context)
+        if (!cert.isFile || cert.length() == 0L) copyCertificate(context)
+    }
+
+    private fun copyCertificate(context: Context) {
+        runCatching {
+            context.assets.open("cacert.pem").use { input ->
+                certificate(context).outputStream().use { output -> input.copyTo(output) }
             }
         }
     }
+
+    private fun assetText(context: Context, path: String): String? = runCatching {
+        context.assets.open(path).bufferedReader().use { it.readText().trim() }
+    }.getOrNull()?.takeIf { it.isNotBlank() }
 
     /** Copies an asset directory tree (or a single asset) to disk. */
     private fun copyAsset(context: Context, path: String, target: File) {
@@ -224,5 +307,41 @@ object EngineRuntime {
         }
         target.mkdirs()
         children.forEach { child -> copyAsset(context, "$path/$child", File(target, child)) }
+    }
+
+    private sealed interface Port {
+        data object Free : Port
+        data class Ours(val pid: Long?) : Port
+        data object Foreign : Port
+    }
+
+    /**
+     * Distinguishes "no server", "our engine" (a real `/api/info` answer with
+     * this app's credential) and "something else on the port".
+     */
+    private fun portStatus(context: Context): Port = try {
+        val request = Request.Builder()
+            .url("$LOCAL_URL/api/info")
+            .header("Authorization", Credentials.basic("opencode", Prefs(context).localToken))
+            .get()
+            .build()
+        probeClient.newCall(request).execute().use { response ->
+            if (response.isSuccessful) {
+                val pid = runCatching {
+                    JSONObject(response.body?.string().orEmpty()).optLong("pid").takeIf { it > 0 }
+                }.getOrNull()
+                Port.Ours(pid)
+            } else {
+                Port.Foreign
+            }
+        }
+    } catch (e: java.net.ConnectException) {
+        Port.Free
+    } catch (e: java.net.SocketTimeoutException) {
+        // The port answers too slowly to prove it is ours; do not spawn a
+        // second server on top of it.
+        Port.Foreign
+    } catch (e: Exception) {
+        Port.Free
     }
 }
