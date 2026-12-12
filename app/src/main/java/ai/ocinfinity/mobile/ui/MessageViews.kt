@@ -376,6 +376,7 @@ private fun ToolCard(tool: Part.Tool) {
 fun PermissionCard(
     permission: PermissionRequest,
     onReply: (String) -> Unit,
+    busy: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -456,10 +457,10 @@ fun PermissionCard(
         }
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            DecisionButton("Allow once", primary = true) { onReply("once") }
-            DecisionButton("Always") { onReply("always") }
+            DecisionButton("Allow once", primary = true, enabled = !busy) { onReply("once") }
+            DecisionButton("Always", enabled = !busy) { onReply("always") }
             Spacer(Modifier.weight(1f))
-            DecisionButton("Reject", danger = true) { onReply("reject") }
+            DecisionButton("Reject", danger = true, enabled = !busy) { onReply("reject") }
         }
     }
 }
@@ -474,20 +475,25 @@ private fun CopyLabel(text: String) {
             copied = false
         }
     }
-    Text(
-        text = if (copied) "COPIED" else "COPY",
-        style = MaterialTheme.typography.labelSmall,
-        color = if (copied) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
-        fontSize = 10.sp,
-        letterSpacing = 0.6.sp,
+    Box(
         modifier = Modifier
+            .heightIn(min = 44.dp)
+            .widthIn(min = 44.dp)
             .clip(RoundedCornerShape(8.dp))
             .clickable {
                 clipboard.setText(AnnotatedString(text))
                 copied = true
-            }
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-    )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = if (copied) "COPIED" else "COPY",
+            style = MaterialTheme.typography.labelSmall,
+            color = if (copied) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 10.sp,
+            letterSpacing = 0.6.sp,
+        )
+    }
 }
 
 @Composable
@@ -495,6 +501,7 @@ private fun DecisionButton(
     label: String,
     primary: Boolean = false,
     danger: Boolean = false,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     val background = when {
@@ -511,14 +518,14 @@ private fun DecisionButton(
         primary -> MaterialTheme.colorScheme.onPrimary
         danger -> MaterialTheme.colorScheme.error
         else -> MaterialTheme.colorScheme.onSurface
-    }
+    }.let { if (enabled) it else it.copy(alpha = 0.45f) }
     Box(
         modifier = Modifier
             .heightIn(min = 44.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(background)
             .border(border, RoundedCornerShape(12.dp))
-            .clickable { onClick() }
+            .clickable(enabled = enabled) { onClick() }
             .padding(horizontal = 14.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {

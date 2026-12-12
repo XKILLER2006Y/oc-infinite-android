@@ -21,7 +21,23 @@ data class MessagePage(
     val messages: List<ChatMessage>,
     val olderCursor: String?,
     val newerCursor: String?,
-)
+) {
+    companion object {
+        fun fromJson(root: JSONObject): MessagePage {
+            val newestFirst = root.arrOrNull("data")?.objects()?.mapNotNull { ChatMessage.fromJson(it) }
+                ?: emptyList()
+            val cursors = root.objOrNull("cursor")
+            return MessagePage(
+                messages = newestFirst.asReversed(),
+                // Server cursors name the direction to walk. With the page
+                // issued newest-first, `next` continues toward older rows and
+                // `previous` toward newer ones.
+                olderCursor = cursors?.str("next"),
+                newerCursor = cursors?.str("previous"),
+            )
+        }
+    }
+}
 
 /** A PTY the engine is running for this workspace. */
 data class PtySession(
@@ -91,20 +107,11 @@ class Api(val config: ServerConfig) {
 
     /**
      * The server pages newest first and caps `limit` at 200, so ask for the
-     * newest page and flip it into transcript order. `cursor` walks backwards;
-     * the server refuses to combine a cursor with `order`, because the cursor
-     * carries the order it was issued with.
+     * newest page and flip it into transcript order. A cursor carries the
+     * order it was issued with, so it cannot be combined with `order`.
      */
-    fun messagesPage(sessionID: String, limit: Int = 200, cursor: String? = null): MessagePage {
-        val root = JSONObject(call("/api/session/$sessionID/message?${messagesQuery(limit, cursor)}"))
-        val newestFirst = root.arrOrNull("data")?.objects()?.mapNotNull { ChatMessage.fromJson(it) } ?: emptyList()
-        val cursors = root.objOrNull("cursor")
-        return MessagePage(
-            messages = newestFirst.asReversed(),
-            olderCursor = cursors?.str("previous"),
-            newerCursor = cursors?.str("next"),
-        )
-    }
+    fun messagesPage(sessionID: String, limit: Int = 200, cursor: String? = null): MessagePage =
+        MessagePage.fromJson(JSONObject(call("/api/session/$sessionID/message?${messagesQuery(limit, cursor)}")))
 
     fun messages(sessionID: String, limit: Int = 200): List<ChatMessage> =
         messagesPage(sessionID, limit).messages
