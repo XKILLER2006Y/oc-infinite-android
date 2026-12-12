@@ -73,6 +73,13 @@ object EngineRuntime {
             .getOrNull()
             ?.takeIf { it.isNotBlank() }
 
+    /** The bundle's PTY wrapper, when this engine release carries one. */
+    fun ptyPath(context: Context): String? =
+        File(File(context.filesDir, "engine/pty"), "index.js")
+            .takeIf { it.isFile }
+            ?.parentFile
+            ?.absolutePath
+
     /** What the agent's tools can actually execute right now. */
     fun toolStatus(context: Context): Map<String, Boolean> {
         val bin = binDir(context)
@@ -148,6 +155,7 @@ object EngineRuntime {
                 certificate = certificate(context).takeIf { it.isFile }?.absolutePath,
                 providerKeys = Prefs(context).providerKeys,
                 shell = shell,
+                ptyPath = ptyPath(context),
             ).forEach { (name, value) -> builder.environment()[name] = value }
 
             val started = builder.start()

@@ -17,11 +17,41 @@ env:
   OPENCODE_TARGET: linux-arm64
 
 jobs:
+  pty:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      # bionic has forkpty; what it lacks is a compatible .node. The script
+      # reads the nodejs-lts version Termux ships and builds against it.
+      - name: Build bionic PTY
+        run: |
+          set -euo pipefail
+          bash .github/scripts/build-pty.sh aarch64 out
+          bash .github/scripts/build-pty.sh x86_64 out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oc-pty-android
+          path: out/oc-pty-android-*.tar.gz
+          if-no-files-found: error
+
   bundle:
+    needs: pty
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: oc-pty-android
+          path: pty-out
 
       - name: Clone upstream
         run: git clone --depth 1 https://gitlab.com/jekooo/opencode-infinite.git src
@@ -75,6 +105,14 @@ jobs:
           # uses its JS paths, and prove the entry still boots below.
           find dist-node -name "*.node" -print -delete
           rm -rf dist-node/opencode-pty
+          # The PTY addon is the one native module that does load on bionic; both
+          # architectures ride in the same bundle and the wrapper picks one.
+          mkdir -p dist-node/pty
+          tar -xzf "$GITHUB_WORKSPACE/pty-out/oc-pty-android-aarch64.tar.gz" -C dist-node/pty
+          tar -xzf "$GITHUB_WORKSPACE/pty-out/oc-pty-android-x86_64.tar.gz" -C dist-node/pty
+          test -f dist-node/pty/index.js
+          test -f dist-node/pty/arm64/build/Release/pty.node
+          test -f dist-node/pty/x86_64/build/Release/pty.node
           mkdir -p "$GITHUB_WORKSPACE/out"
           tar -czf "$GITHUB_WORKSPACE/out/oc-engine-android-arm64.tar.gz" -C dist-node .
           ls -lh "$GITHUB_WORKSPACE/out"

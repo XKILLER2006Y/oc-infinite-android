@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
 import android.os.Build
+import android.service.notification.StatusBarNotification
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
@@ -67,7 +68,7 @@ class NotificationTest {
         notifier.cancelAll()
     }
 
-    private fun waitFor(id: Int): NotificationManager.ActiveNotification {
+    private fun waitFor(id: Int): StatusBarNotification {
         val deadline = System.currentTimeMillis() + 10_000
         while (System.currentTimeMillis() < deadline) {
             manager.activeNotifications.firstOrNull { it.id == id }?.let { return it }
@@ -85,3 +86,4 @@ class NotificationTest {
         return false
     }
 }
+

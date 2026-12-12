@@ -56,6 +56,7 @@ object EngineEnv {
         certificate: String?,
         providerKeys: Map<String, String>,
         shell: String,
+        ptyPath: String? = null,
     ): Map<String, String> {
         val bin = "$home/bin"
         val env = linkedMapOf(
@@ -79,6 +80,9 @@ object EngineEnv {
             "LD_LIBRARY_PATH" to nativeDir,
             "OPENCODE_PASSWORD" to password,
         )
+        // The engine's lazy PTY loader reads this; without it, terminals stay
+        // disabled and everything else works.
+        ptyPath?.let { env["OPENCODE_NODE_PTY_PATH"] = it }
         certificate?.let {
             env["SSL_CERT_FILE"] = it
             env["SSL_CERT_DIR"] = File(it).parent.orEmpty()
