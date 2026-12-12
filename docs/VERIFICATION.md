@@ -54,6 +54,20 @@ screen, `ED 3` empties it, and a backspace byte deletes a character through the
 real socket. `MarkdownRenderTest` renders a twelve-column table, a
 10,000-character code line and a fence inside a list.
 
+### Artifacts
+
+`app-v1.7.0`, published by run
+[48971274638](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48971274638):
+
+| Asset | Bytes | SHA-256 |
+|---|---|---|
+| `app-release.apk` (arm64-v8a) | 89,699,738 | `f3afedb66d1725bf9d20c47b0487ef523443546a01219572a18c7677cbb9f874` |
+| `app-release-x86_64.apk` | 89,152,724 | `b48fc42d8826ea19f251b72b383d9140ca7ec887a192b421f10a5f9c7a2a894c` |
+
+Both are debug-key-signed sideload builds. `/releases/latest/download/app-release.apk`
+answers 302 to `/releases/download/app-v1.7.0/app-release.apk`, and
+`releases/latest` reports `app-v1.7.0`.
+
 ## 1.6.0 — released (2026-12-12)
 
 Two claims carry this release: the terminal is a real VT cell grid, and the
