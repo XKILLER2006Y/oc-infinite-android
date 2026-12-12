@@ -82,9 +82,9 @@ class RealProviderTest {
         runCatching { request("/api/experimental/session/$sessionID/wait", "POST", "{}") }
 
         val messages = waitUntil("/api/session/$sessionID/message?limit=50&order=asc", 300_000) {
-            it.contains("OC_REAL_OK") || HOST_REFUSAL.containsMatchIn(it)
+            answered(it) || HOST_REFUSAL.containsMatchIn(it)
         }
-        if (!messages.contains("OC_REAL_OK")) {
+        if (!answered(messages)) {
             // The transport worked; the account tier did not. Say so instead of
             // pretending the loop was proven.
             assumeTrue("hosted provider refused this run: ${messages.take(400)}", false)
@@ -92,8 +92,24 @@ class RealProviderTest {
         }
 
         Log.i(TAG, "messages: ${messages.take(2000)}")
-        assertTrue("no assistant text from the hosted model: $messages", messages.contains("\"role\":\"assistant\""))
-        assertTrue("the answer did not come back: $messages", messages.contains("OC_REAL_OK"))
+        assertTrue("the answer did not come back: $messages", answered(messages))
+    }
+
+    /** True only when an assistant text part carries the token, not the prompt. */
+    private fun answered(body: String): Boolean {
+        val data = runCatching { JSONObject(body).optJSONArray("data") }.getOrNull() ?: return false
+        for (index in 0 until data.length()) {
+            val message = data.optJSONObject(index) ?: continue
+            if (message.optString("type") != "assistant") continue
+            val content = message.optJSONArray("content") ?: continue
+            for (partIndex in 0 until content.length()) {
+                val part = content.optJSONObject(partIndex) ?: continue
+                if (part.optString("type") == "text" && part.optString("text").contains("OC_REAL_OK")) {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     private fun createSession(): String {
