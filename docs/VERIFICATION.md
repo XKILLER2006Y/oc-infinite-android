@@ -82,3 +82,17 @@ Raw output: `docs/device-runs/20261212-a17-findings-1.txt` and `-2.txt`.
 
 Both are the kind of defect a green emulator run alone would not have found,
 which is why the physical run stays in the record even though it failed.
+
+## Artifacts
+
+`app-v1.6.0`, published by run
+[48959537410](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48959537410):
+
+| Asset | Bytes | SHA-256 |
+|---|---|---|
+| `app-release.apk` (arm64-v8a) | 89,659,614 | `76f79b48dbcdcbadb655448861ad923c8f41d7b1d4a79ebf39d3df36c96b549c` |
+| `app-release-x86_64.apk` | 89,112,604 | `c55ca3814378903f83d3d166a1fbffadc58be5036f5bf6af6e1646d6c218a645` |
+
+`/releases/latest/download/app-release.apk` resolves to
+`/releases/download/app-v1.6.0/app-release.apk` (302), and `releases/latest`
+reports `app-v1.6.0`.
