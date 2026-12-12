@@ -123,3 +123,6 @@ Enter `192.168.x.x:4096` and the password, or paste a pairing link from `opencod
   and SHA-256, with a machine-checked list of cited runs.
 - [`docs/RELEASE-NOTES.md`](docs/RELEASE-NOTES.md) - what changed and why, latest
   first; older notes live in [`docs/releases/`](docs/releases).
+- [`docs/DEVICE-CHECKLIST.md`](docs/DEVICE-CHECKLIST.md) - the ten-minute physical
+  phone pass: install, font, landscape, terminal, background, battery, storage,
+  reboot and update.

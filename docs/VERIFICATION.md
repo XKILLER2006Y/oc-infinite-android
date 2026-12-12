@@ -1,6 +1,6 @@
 # Verification
 
-<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 48968513205 48968811816 48969095898 48969496405 48969824048 48970719041 48970719202 48972736585 48973065051 48974242442 48974242470 48974399068 48974398956 48975325285 48975325338 -->
+<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 48968513205 48968811816 48969095898 48969496405 48969824048 48970719041 48970719202 48972736585 48973065051 48974242442 48974242470 48974399068 48974398956 48975325285 48975325338 48980472940 48980472934 -->
 
 Every claim on this page names a run. `.github/scripts/check-evidence.sh` reads
 the marker above and asks GitHub for each run's conclusion, so a note cannot cite
@@ -37,6 +37,32 @@ run generated a fresh debug keystore so an update needed an uninstall.
 
 `releases/latest` reports `app-v1.7.1`. The APK certificate is
 `CN=OC Infinite, O=OC Infinite, C=IN`, asserted by the build from 1.7.1 on.
+
+### Post-release proof: the layout contract and a startup budget
+
+Two claims had no run behind them: that the interface survives a large font and
+landscape, and that engine startup cannot silently regress. Both are tests now.
+
+| Run | Commit | Result |
+|---|---|---|
+| [48980472940](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48980472940) | `81c9e52` | success — unit tests and both APKs |
+| [48980472934](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48980472934) | `81c9e52` | success — **26 tests per API, 0 failures, 1 skip** |
+
+`LayoutContractTest` renders the connect screen at 411x891 dp, at 200% font, and
+at 891x411 dp through `DeviceConfigurationOverride`. Every control must exist,
+scroll into view, and keep a 44 dp touch height. Three tests, 1.6-3.0 s each, on
+both APIs. To render a screen without booting an engine, `AppViewModel` gained an
+`autoProbe` flag; the app's default still probes and starts.
+
+`EngineBootTest` measures start to `/api/info` and fails past 90 s. Observed
+inside the suite: **2,133 ms on API 34 and 2,130 ms on API 36**. That is a warm
+start - an earlier test in the same class has already unpacked and started the
+engine - so the budget, not the number, is what covers the first unpack.
+
+Still unproven here: real hardware. [`DEVICE-CHECKLIST.md`](DEVICE-CHECKLIST.md)
+is the ten-minute physical pass: install and update, largest font, landscape,
+dark and light, terminal resize, background delivery, idle battery, storage
+growth, reboot, update-over-install. Emulator green is not that claim.
 
 ### The engine no longer hands out its credentials
 
