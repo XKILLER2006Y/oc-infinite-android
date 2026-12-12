@@ -18,7 +18,7 @@ permissions:
 env:
   ANDROID_HOME: /usr/local/lib/android/sdk
   ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
-  ENGINE_TAG: engine-v0.1.0
+  ENGINE_TAG: engine-v0.2.0
   RUNTIME_TAG: runtime-v0.1.2
 
 jobs:
@@ -75,6 +75,9 @@ jobs:
             lib/arm64-v8a/libgit_remote_http_exec.so \
             assets/engine/opencode.mjs \
             assets/engine/VERSION \
+            assets/engine/pty/index.js \
+            assets/engine/pty/arm64/build/Release/pty.node \
+            assets/engine/pty/x86_64/build/Release/pty.node \
             assets/cacert.pem; do
             grep -q " $entry" apk-contents.txt || { echo "MISSING $entry"; exit 1; }
             echo "ok $entry"
@@ -140,3 +143,4 @@ jobs:
             app/build/reports/**
             build/reports/**
           if-no-files-found: ignore
+

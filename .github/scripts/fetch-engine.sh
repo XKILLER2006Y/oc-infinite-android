@@ -12,7 +12,7 @@
 
 set -euo pipefail
 
-engine_tag="${1:-${ENGINE_TAG:-engine-v0.1.0}}"
+engine_tag="${1:-${ENGINE_TAG:-engine-v0.2.0}}"
 runtime_tag="${2:-${RUNTIME_TAG:-runtime-v0.1.2}}"
 repo="${REPO:-XKILLER2006Y/oc-infinite-android}"
 base="https://github.com/$repo/releases/download"
@@ -47,6 +47,9 @@ echo "=== checks ==="
 for required in \
   "$app/assets/engine/opencode.mjs" \
   "$app/assets/engine/VERSION" \
+  "$app/assets/engine/pty/index.js" \
+  "$app/assets/engine/pty/arm64/build/Release/pty.node" \
+  "$app/assets/engine/pty/x86_64/build/Release/pty.node" \
   "$app/assets/cacert.pem" \
   "$app/jniLibs/arm64-v8a/libnode_exec.so" \
   "$app/jniLibs/x86_64/libnode_exec.so" \
@@ -70,3 +73,4 @@ echo "engine assets: $(find "$app/assets/engine" -type f | wc -l) files, $(du -s
 echo "native libs:   $(
   find "$app/jniLibs" -name '*.so' | wc -l
 ) files, $(du -sh "$app/jniLibs" | cut -f1)"
+

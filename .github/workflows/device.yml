@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 env:
-  ENGINE_TAG: engine-v0.1.0
+  ENGINE_TAG: engine-v0.2.0
   RUNTIME_TAG: runtime-v0.1.2
 
 jobs:
@@ -82,3 +82,4 @@ jobs:
             app/build/reports/androidTests/**
             app/build/outputs/androidTest-results/**
           if-no-files-found: warn
+
