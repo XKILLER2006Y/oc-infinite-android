@@ -39,6 +39,16 @@ class InfiniteDaemonTest {
         // Starting the engine is what enables the route engine in the app; the
         // daemon must be up first, or the engine has no proxy to talk through.
         assertTrue("engine failed to start: ${EngineRuntime.lastError}", EngineRuntime.start(context).isSuccess)
+
+        // `start` returns before Node binds the port, so the daemon's `engine`
+        // field is only meaningful once the server has answered.
+        val engine = EngineManager(context)
+        val deadline = System.currentTimeMillis() + 60_000
+        while (System.currentTimeMillis() < deadline && engine.probe().status != EngineStatus.Running) {
+            Thread.sleep(300)
+        }
+        assertEquals("the engine never answered", EngineStatus.Running, engine.probe().status)
+
         assertTrue("route engine not running: ${InfiniteDaemon.lastError}", InfiniteDaemon.health(context))
         assertTrue("the proxy gate is not listening", gateOpen())
 

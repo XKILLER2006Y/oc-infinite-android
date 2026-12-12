@@ -19,6 +19,7 @@ The APK carries its own Node runtime (Termux's bionic build, repackaged as Andro
 - Attachments: images downscaled and sent as data URLs (max 20 MB per the server rule)
 - Voice: system speech recognizer
 - Engine: start, stop, restart, probe, foreground-service lifetime, crash watchdog with backoff, in-app log tail
+- Route rotation on the phone: `infinite-core` (the crate the desktop app links) runs as a daemon beside the engine, owns the loopback proxy gate and changes the exit IP when the free model answers "limit", then resumes the same chat. WARP via a bundled `wireproxy`, plus Psiphon, Lantern, Tor and None; the Infinite sheet has Auto, New IP, Stop and auto-rotate (`InfiniteDaemonTest`). [`docs/INFINITE.md`](docs/INFINITE.md)
 - Engine hardening: the agent's shell does not inherit provider keys or `OPENCODE_PASSWORD`, `engine.log` stays under 2 MB while the engine runs, and releases carry a stable project signature (`AgentLoopTest`, `EngineLogTest`)
 - Toolchain: bundled bash, ripgrep and git, with a status row and a one-tap diagnostics bundle in Settings
 - Connection: embedded `127.0.0.1:4096`, LAN server with token, or pairing link

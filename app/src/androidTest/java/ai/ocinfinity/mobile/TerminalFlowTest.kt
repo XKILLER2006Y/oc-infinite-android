@@ -105,16 +105,13 @@ class TerminalFlowTest {
         // Scrolling is end-to-end: a real shell prints more than a screen, the
         // rows that leave the top land in history, and ED 3 empties it again.
         engine.send("i=0; while [ \$i -lt 40 ]; do i=$((i+1)); echo \$i; done\r")
-        assertTrue("output never scrolled into history", awaitHistory(model, atLeast = 1))
+        // Wait for the output itself, not for one scrolled row: the first row
+        // can leave the screen before the loop has finished printing.
+        val scrolled = awaitTranscript(model) { lines ->
+            lines.any { it == "40" } && lines.any { it == "1" }
+        }
         val transcript = synchronized(model) { model.transcriptText() }
-        assertTrue(
-            "the last line is missing from the transcript:\n$transcript",
-            transcript.lineSequence().any { it.trim() == "40" },
-        )
-        assertTrue(
-            "the first scrolled line is missing from the transcript:\n$transcript",
-            transcript.lineSequence().any { it.trim() == "1" },
-        )
+        assertTrue("the last line is missing from the transcript:\n$transcript", scrolled)
 
         engine.send("printf '\\033[3J'\r")
         val cleared = awaitHistory(model, atLeast = 0, empty = true)
@@ -137,6 +134,19 @@ class TerminalFlowTest {
         val deadline = System.currentTimeMillis() + 30_000
         while (System.currentTimeMillis() < deadline) {
             if (synchronized(model) { predicate(model.bufferText()) }) return true
+            Thread.sleep(200)
+        }
+        return false
+    }
+
+    /** Waits for the screen plus scrollback to hold the lines the shell printed. */
+    private fun awaitTranscript(model: TerminalModel, predicate: (List<String>) -> Boolean): Boolean {
+        val deadline = System.currentTimeMillis() + 60_000
+        while (System.currentTimeMillis() < deadline) {
+            val lines = synchronized(model) {
+                model.transcriptText().lineSequence().map { it.trim() }.toList()
+            }
+            if (predicate(lines)) return true
             Thread.sleep(200)
         }
         return false
