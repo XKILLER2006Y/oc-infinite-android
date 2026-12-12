@@ -58,6 +58,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import android.Manifest
 import android.content.Intent
 import android.provider.Settings
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import ai.ocinfinity.mobile.Battery
 import ai.ocinfinity.mobile.StorageAccess
 import java.io.File
 import ai.ocinfinity.mobile.AgentInfo
@@ -356,6 +359,39 @@ fun SettingsSheet(vm: AppViewModel) {
                 },
                 onDismiss = { pickerOpen = false },
             )
+        }
+
+        Spacer(Modifier.height(18.dp))
+        SectionLabel("reliability")
+        Spacer(Modifier.height(8.dp))
+        var batteryExempt by remember { mutableStateOf(Battery.exempt(context)) }
+        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+            batteryExempt = Battery.exempt(context)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Background engine", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    text = if (batteryExempt) {
+                        "Exempt from battery optimization. The engine keeps running with the screen off."
+                    } else {
+                        "Android may pause the engine when the screen is off. A build in progress can freeze."
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (batteryExempt) {
+                        MaterialTheme.colorScheme.secondary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.padding(top = 3.dp),
+                )
+            }
+            if (!batteryExempt) {
+                OutlinedButton(
+                    onClick = { Battery.request(context) },
+                    shape = RoundedCornerShape(14.dp),
+                ) { Text("Allow") }
+            }
         }
 
         Spacer(Modifier.height(18.dp))

@@ -13,8 +13,10 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: android-${{ github.ref }}
-  cancel-in-progress: true
+  # Per commit: a fast build for an older tree is evidence, not waste. Cancelling
+  # it on the next push is how a tag ends up citing a run it does not own.
+  group: android-${{ github.sha }}
+  cancel-in-progress: false
 
 permissions:
   contents: write

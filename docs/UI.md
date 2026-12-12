@@ -59,6 +59,10 @@ across sessions and reinstalls.
 - The terminal states its own health: a status rail above the grid reads
   connected (with the working directory), connecting, or the engine's error, and
   the cursor only blinks when motion is welcome.
+- Reliability is visible, not implied: Settings shows whether Android treats the
+  app as exempt from battery optimization and offers the request when it does
+  not, because a foreground service is only half of what keeps the engine alive
+  on OEM builds.
 - The terminal remembers: 2,000 rows of scrollback with their colours. Drag
   vertically to travel into history, a `↓ N` pill shows the distance, and one tap
   or a keystroke returns to live output. The cursor is hidden while reading the

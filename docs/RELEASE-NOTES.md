@@ -1,58 +1,67 @@
-# OC Infinite 1.7.0 - scrollback, so the terminal remembers
+# OC Infinite 1.7.0 - the terminal remembers, answers read like code
 
-A terminal that forgets is not a terminal. When output scrolled past the top of
-the screen, 1.6.0 dropped it: fine for `htop`, useless after a build log, a stack
-trace or a long `ls`. This release keeps what left the screen and gives you a way
-back to it.
+Three problems this release fixes, all of them things you notice on day two: a
+terminal that forgot everything above the fold, answers whose links and tables
+died in plain text, and text too small to read with an engine Android could
+freeze.
 
-## What changed
+## The terminal remembers
 
-**Scrollback, capped at 2,000 rows.** `TerminalModel` stores a row the moment
+Scrollback, capped at 2,000 rows. `TerminalModel` keeps a row the moment
 full-screen scrolling pushes it off the top, with its colours and attributes
 intact. The cap is deliberate: a build log fits comfortably, and a runaway
 `yes` cannot eat the phone's memory.
 
-**Only full-screen scrolling counts.** Scroll regions are how `vim` and `less`
-paint panes; those rows must not leak into the shell's history. `DL`/`IL` inside
-a region likewise leave history alone.
+- Only full-screen scrolling counts. Scroll regions are how `vim` and `less`
+  paint panes; those rows must not leak into the shell's history.
+- `ED 3` (`printf '\033[3J'`, `clear -x`) empties it, and `reset` clears it too.
+- Drag vertically to travel through history line by line, with the cursor hidden
+  while you read the past. A `↓ N` pill shows how far back you are; one tap, or
+  any keystroke, returns to live output.
+- New output advances your offset instead of dragging the view, and the alt
+  screen never touches history.
+- Resizing follows xterm: when the keyboard opens, rows are trimmed from the
+  bottom while there is room, and only the rows the cursor needs move into
+  scrollback. The prompt stays on screen.
 
-**`ED 3` clears it.** Programs that ask the terminal to drop scrollback
-(`printf '\033[3J'`, `clear -x`) get exactly that, and `reset`/`RIS` clears it
-too.
+## Answers render the way models write them
 
-**Drag to travel, tap to return.** Drag vertically over the screen to move
-through history line by line, with the cursor hidden while you are reading the
-past. A `↓ N` pill appears in the corner showing how far back you are; one tap
-snaps you to live output, and typing does the same thing automatically. New
-output does not drag the view while you are reading, and the alt screen (`vim`,
-`htop`) never touches history at all.
+- Links are real links: markdown `[label](url)`, angle `<https://...>` and bare
+  URLs open in the browser. Trailing prose punctuation is trimmed, and a closing
+  paren stays only when the URL opened it.
+- Ordered lists keep their numbers, indentation becomes depth, blockquotes get a
+  lime rail, and `---` is a hairline rather than a list item.
+- Pipe tables render as a scrollable grid with the alignment the separator asked
+  for; a header without a separator stays prose, and a short row never throws.
+- Inline bold, italic, code and strikethrough were already there; code blocks
+  longer than 26 lines now collapse to 20 with a Show-all control, so one
+  generated file no longer pushes the rest of the answer off screen.
+- The parser stays forgiving mid-stream: an unterminated fence is still code.
 
-**Resizing behaves like a desktop terminal.** When the keyboard opens and the
-grid shrinks, the cursor stays visible: rows are trimmed from the bottom while
-there is room, and only the rows the cursor needs are pushed into scrollback.
-The alt screen always trims from the bottom, because it has no history.
+## Terminal text and honest copy
 
-## Under the hood
+- `A−`/`A+` in the key bar sets the grid between 9 and 20 sp and the choice
+  survives restarts.
+- Copy now hands over the whole transcript - scrollback plus the live screen -
+  instead of only the visible page, with trailing blank rows trimmed and interior
+  ones kept.
 
-- `TerminalModel` owns an `ArrayDeque<Array<TerminalCell>>`; `pushHistory` copies
-  the row at its current width and evicts the oldest beyond `HISTORY_LIMIT`.
-- `TerminalRuns.row(model, row)` and `TerminalRuns.historyRow(model, row)` share
-  one run-builder, so a history row is coloured exactly like a live one.
-- `buildView(model, offset, ...)` assembles the visible window from history plus
-  the live grid; it is keyed on `terminalRevision`, `historySize` and `offset`, so
-  repaints stay cheap.
-- Eight new JVM tests: history fills on full-screen scroll, a scroll region does
-  not fill it, `ED 3` empties it, the cap holds under 2,025 rows of output, a
-  history row keeps its colour, shrinking keeps the cursor and pushes the top
-  into history, shrinking trims the bottom when there is room, and the alt screen
-  never fills history on resize.
+## The engine survives the screen going off
+
+Settings has a Reliability section with the real state of Android's battery
+optimization and a one-tap request to exempt the app. Foreground service plus
+exemption is what keeps a long build alive on OEM Android; without it, ColorOS
+and friends will freeze the engine the moment the screen sleeps.
 
 ## Verification
 
-- 107 unit tests (99 + 8 new), 0 failures - GitHub Actions.
-- Device matrix: API 34 and API 36, 15 instrumented tests each, 0 failures, 1
+Every build in this release ran in GitHub Actions; nothing was compiled on a
+user machine.
+
+- Unit tests: 118, 0 failures.
+- Device matrix: API 34 and API 36, 18 instrumented tests each, 0 failures, 1
   documented skip (`RealProviderTest` when the free hosted model refuses the
   runner's IP).
 
-Full evidence, including the two defects the physical Android 17 phone caught in
-1.6.0, is in `docs/VERIFICATION.md`.
+Full run IDs, commit, artifact hashes and the two defects the physical Android 17
+phone caught in 1.6.0 are in `docs/VERIFICATION.md`.
