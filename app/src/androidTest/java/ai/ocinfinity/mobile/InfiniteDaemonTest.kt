@@ -103,6 +103,11 @@ class InfiniteDaemonTest {
             "wireproxy-linux-$arch link missing from $bin",
             File(bin, "wireproxy-linux-$arch").canExecute(),
         )
+        // And the engine has to find the same file from its resource dirs.
+        assertTrue("route engine failed to start: ${InfiniteDaemon.lastError}", InfiniteDaemon.start(context).isSuccess)
+        val state = InfiniteDaemon.state(context)
+        assertTrue("the route engine does not see the tunnel: $state", state.warpReady)
+        assertTrue("an absent IP must not leak the sentinel: $state", state.ip == null || !state.ip.startsWith("{"))
     }
 
     @Test(timeout = 90_000)

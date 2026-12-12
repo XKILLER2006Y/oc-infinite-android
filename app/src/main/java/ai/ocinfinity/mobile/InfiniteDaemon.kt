@@ -263,8 +263,10 @@ object InfiniteDaemon {
                 InfiniteState(
                     available = available,
                     running = true,
-                    mode = body.optString("mode", "NONE"),
-                    ip = body.optString("ip").takeIf { it.isNotBlank() },
+                    // infinite-core answers `undefined` as a sentinel object for
+                    // values it does not have; that is not a mode or an address.
+                    mode = body.optString("mode").takeIf { it.isNotBlank() && !it.startsWith("{") } ?: "NONE",
+                    ip = body.optString("ip").takeIf { it.isNotBlank() && !it.startsWith("{") },
                     auto = body.optBoolean("auto", true),
                     autoRoute = body.optBoolean("autoRoute"),
                     warpEngine = body.optString("warpEngine"),
@@ -274,7 +276,8 @@ object InfiniteDaemon {
                     recovering = body.optBoolean("recovering"),
                     engine = body.optBoolean("engine"),
                     note = body.optString("note"),
-                    warpReady = warp?.optBoolean("ok") == true,
+                    // `available()` is a bare JSON boolean; a failure is an object.
+                    warpReady = body.optBoolean("warp", false) || warp?.optBoolean("ok") == true,
                     detail = null,
                 )
             }
