@@ -117,5 +117,9 @@ Enter `192.168.x.x:4096` and the password, or paste a pairing link from `opencod
 
 ## Docs
 
-- [`docs/PORT.md`](docs/PORT.md) — architecture, constraints and the roadmap.
-- [`docs/UI.md`](docs/UI.md) — screens, states and design tokens.
+- [`docs/PORT.md`](docs/PORT.md) - architecture, constraints and the roadmap.
+- [`docs/UI.md`](docs/UI.md) - screens, states and design tokens.
+- [`docs/VERIFICATION.md`](docs/VERIFICATION.md) - every release's runs, artifacts
+  and SHA-256, with a machine-checked list of cited runs.
+- [`docs/RELEASE-NOTES.md`](docs/RELEASE-NOTES.md) - what changed and why, latest
+  first; older notes live in [`docs/releases/`](docs/releases).
