@@ -3,6 +3,10 @@ name: android
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "*.md"
+      - "scripts/**"
     tags:
       - "app-*"
   pull_request:
@@ -130,10 +134,18 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" app-release.apk app-release-x86_64.apk --clobber
           else
-            gh release create "$tag" app-release.apk app-release-x86_64.apk \
-              --latest \
-              --title "OC Infinite $tag" \
-              --notes "Native Android client with Node and the OpenCode engine embedded. Install the APK, tap Start engine, done — no Termux, no PC."
+            notes="docs/RELEASE-NOTES.md"
+            if [ -f "$notes" ]; then
+              gh release create "$tag" app-release.apk app-release-x86_64.apk \
+                --latest \
+                --title "OC Infinite $tag" \
+                --notes-file "$notes"
+            else
+              gh release create "$tag" app-release.apk app-release-x86_64.apk \
+                --latest \
+                --title "OC Infinite $tag" \
+                --notes "Native Android client with Node and the OpenCode engine embedded. Install the APK, tap Start engine, done — no Termux, no PC."
+            fi
           fi
 
       - name: Upload build reports

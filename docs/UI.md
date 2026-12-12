@@ -1,15 +1,16 @@
 # UI
 
-One Activity, Compose Material 3, no navigation library. State lives in one `AppViewModel`; screens swap with a fade.
+One Activity, Compose Material 3, no navigation library. State lives in one `AppViewModel`; screens swap with a short slide plus fade, or a plain cross-fade when the system asks for reduced motion.
 
 ## Screens
 
 | Screen | Purpose |
 |---|---|
 | Connect | Engine card (start / stop / status), address + token, pairing link, saved servers |
-| Sessions | Search, live session rows, create, rename, delete |
+| Sessions | Search, project avatars, live session rows, create, rename, delete |
 | Chat | Streaming transcript, tool cards, permission banner, composer |
-| Shell | Bottom sheets: Engine, Infinite, Settings, Model, Agent, Servers, Help |
+| Terminal | Real VT grid over the engine's PTY, key bar, copy/paste |
+| Sheets | Engine, Infinite, Settings, Model, Agent, Servers, Help |
 
 ## Design tokens
 
@@ -27,18 +28,34 @@ One Activity, Compose Material 3, no navigation library. State lives in one `App
 Accents: Infinite (lime/mint), Aurora (ice/violet), Solar (amber/rose), Mono
 (paper/graphite). Material You is opt-in and off by default so the brand holds.
 
-Type: default sans with negative tracking on display/title sizes, and a
-monospace 10–11 sp uppercase label used for every metadata line. That pairing is
-the whole voice: soft text, technical labels.
+Type: one ramp, not a pile of one-off sizes. Display 48/40/34, headline 30/26/22,
+title 20/16/14, body 16/15/13, label 14/12/10. Display and headline sizes carry
+negative tracking (−1.6 to −0.4 sp) and one semibold weight; body text is normal
+weight and never below 13 sp. Metadata is the exception: monospace, 10–11 sp,
+uppercase, wide tracking. That pairing is the voice — soft text, technical
+labels.
 
 Surfaces: flat fills, 1 dp `outlineVariant` hairlines, 20–24 dp radii. Depth
 comes from two static radial washes in `OcBackdrop`, never from shadows.
+Project avatars are deterministic: the first letter of the project over one of
+nine tones chosen by the project name's hash, so a folder keeps its colour
+across sessions and reinstalls.
 
 ## Interaction rules
 
+- Touch targets: 44 dp minimum on anything tappable, 48 dp for the search field,
+  composer and primary actions. Terminal key caps sit at 38 dp with 12 dp
+  horizontal padding so adjacent keys never fuse.
+- Motion is gated: every decorative loop (status pulse, shimmer, terminal
+  cursor, screen transition) checks `ValueAnimator.areAnimatorsEnabled()` and
+  holds still when reduced motion or battery saver is on. Nothing animates
+  forever for its own sake.
 - The composer is the only elevated surface in chat; everything else is flat with a hairline border.
 - Tool output is collapsed by default. A tool card shows name, status dot, one-line title, and expands to input/output.
 - Reasoning is collapsed and labelled, never rendered as body text.
-- Permissions interrupt: one banner, three decisions, no modal.
+- Permissions interrupt: one banner, three decisions sized for a thumb, no modal.
 - Busy is always visible: a dot in the header, a working row at the end of the transcript, and a stop button replacing send.
+- The terminal states its own health: a status rail above the grid reads
+  connected (with the working directory), connecting, or the engine's error, and
+  the cursor only blinks when motion is welcome.
 - Errors stay inline (banner above the transcript), never a toast for something that changes the screen.

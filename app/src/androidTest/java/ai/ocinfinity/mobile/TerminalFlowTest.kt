@@ -2,6 +2,9 @@ package ai.ocinfinity.mobile
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import okhttp3.Credentials
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -43,6 +46,7 @@ class TerminalFlowTest {
         assumeTrue("embedded Node runtime not staged in this build", EngineRuntime.available(context))
         assumeTrue("this engine release has no PTY build", EngineRuntime.ptyPath(context) != null)
         assertTrue("engine failed to start: ${EngineRuntime.lastError}", EngineRuntime.start(context).isSuccess)
+        awaitEngine()
 
         val api = Api(
             ServerConfig(
@@ -88,5 +92,38 @@ class TerminalFlowTest {
         engine.resize(100, 30)
         Thread.sleep(500)
         assertEquals("OC_VT_OK", synchronized(model) { model.rowText(0) }.trim())
+    }
+
+    /**
+     * `EngineRuntime.start` returns as soon as the process survives its first
+     * 900 ms, which is before Node has bound the port. Connect only once the
+     * server answers, or the WebSocket fails with "connection refused" on a
+     * slow device.
+     */
+    private fun awaitEngine(timeoutMs: Long = 180_000) {
+        val client = OkHttpClient.Builder()
+            .callTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .build()
+        val token = Prefs(context).localToken
+        val deadline = System.currentTimeMillis() + timeoutMs
+        var last = "no answer"
+        while (System.currentTimeMillis() < deadline) {
+            val code = runCatching {
+                val call = Request.Builder()
+                    .url("${EngineRuntime.LOCAL_URL}/api/info")
+                    .header("Authorization", Credentials.basic("opencode", token))
+                    .get()
+                    .build()
+                client.newCall(call).execute().use { it.code }
+            }.getOrNull()
+            if (code == 200) return
+            last = code?.let { "HTTP $it" } ?: "connection refused"
+            Thread.sleep(1_200)
+        }
+        throw AssertionError(
+            "engine never answered /api/info ($last)\n--- engine.log ---\n" +
+                EngineRuntime.tail(context, 40),
+        )
     }
 }

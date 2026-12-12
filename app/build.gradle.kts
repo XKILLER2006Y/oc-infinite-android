@@ -91,6 +91,12 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("com.squareup.okhttp3:okhttp:4.12.0")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    // Compose's harness drives the test on kotlinx-coroutines-test, whose
+    // ServiceLoader check insists the Android handler is discoverable from the
+    // test APK itself. Without these the whole Compose suite dies with
+    // "Exception handler was not found via a ServiceLoader" on API 36+.
+    androidTestImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
+    androidTestImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
