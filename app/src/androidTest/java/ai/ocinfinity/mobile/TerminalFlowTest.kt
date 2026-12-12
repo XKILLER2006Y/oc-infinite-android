@@ -92,6 +92,35 @@ class TerminalFlowTest {
         engine.resize(100, 30)
         Thread.sleep(500)
         assertEquals("OC_VT_OK", synchronized(model) { model.rowText(0) }.trim())
+
+        // Scrolling is end-to-end: a real shell prints more than a screen, the
+        // rows that leave the top land in history, and ED 3 empties it again.
+        engine.send("i=0; while [ \$i -lt 40 ]; do i=$((i+1)); echo \$i; done\r")
+        assertTrue("output never scrolled into history", awaitHistory(model, atLeast = 1))
+        val transcript = synchronized(model) { model.transcriptText() }
+        assertTrue(
+            "the last line is missing from the transcript:\n$transcript",
+            transcript.lineSequence().any { it.trim() == "40" },
+        )
+        assertTrue(
+            "the first scrolled line is missing from the transcript:\n$transcript",
+            transcript.lineSequence().any { it.trim() == "1" },
+        )
+
+        engine.send("printf '\\033[3J'\r")
+        val cleared = awaitHistory(model, atLeast = 0, empty = true)
+        assertTrue("ED 3 did not clear scrollback", cleared)
+    }
+
+    private fun awaitHistory(model: TerminalModel, atLeast: Int, empty: Boolean = false): Boolean {
+        val deadline = System.currentTimeMillis() + 30_000
+        while (System.currentTimeMillis() < deadline) {
+            val size = synchronized(model) { model.historySize }
+            if (empty && size == 0) return true
+            if (!empty && size >= atLeast) return true
+            Thread.sleep(200)
+        }
+        return false
     }
 
     /**

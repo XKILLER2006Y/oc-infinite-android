@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +39,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,6 +51,7 @@ import ai.ocinfinity.mobile.Fmt
 import ai.ocinfinity.mobile.Part
 import ai.ocinfinity.mobile.PermissionRequest
 import ai.ocinfinity.mobile.Role
+import kotlinx.coroutines.delay
 
 @Composable
 fun MessageItem(
@@ -114,15 +118,21 @@ private fun UserMessage(message: ChatMessage, modifier: Modifier) {
                 }
             }
         }
-        if (message.created > 0L) {
-            Text(
-                text = Fmt.clock(message.created),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.outline,
-                modifier = Modifier.padding(top = 5.dp, end = 3.dp),
-                fontSize = 10.sp,
-                letterSpacing = 0.6.sp,
-            )
+        if (message.created > 0L || message.copyText.isNotBlank()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (message.copyText.isNotBlank()) CopyLabel(message.copyText)
+                if (message.created > 0L) {
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = Fmt.clock(message.created),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.outline,
+                        fontSize = 10.sp,
+                        letterSpacing = 0.6.sp,
+                        modifier = Modifier.padding(top = 5.dp, end = 3.dp),
+                    )
+                }
+            }
         }
     }
 }
@@ -178,15 +188,21 @@ private fun AssistantMessage(message: ChatMessage, streaming: Boolean, modifier:
             }
         }
 
-        if (message.completed && (message.cost > 0.0)) {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = Fmt.money(message.cost),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.outline,
-                fontSize = 10.sp,
-                letterSpacing = 0.5.sp,
-            )
+        if (message.completed && (message.cost > 0.0 || message.copyText.isNotBlank())) {
+            Spacer(Modifier.height(2.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (message.copyText.isNotBlank()) CopyLabel(message.copyText)
+                if (message.cost > 0.0) {
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = Fmt.money(message.cost),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.outline,
+                        fontSize = 10.sp,
+                        letterSpacing = 0.5.sp,
+                    )
+                }
+            }
         }
     }
 }
@@ -446,6 +462,32 @@ fun PermissionCard(
             DecisionButton("Reject", danger = true) { onReply("reject") }
         }
     }
+}
+
+@Composable
+private fun CopyLabel(text: String) {
+    val clipboard = LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1400)
+            copied = false
+        }
+    }
+    Text(
+        text = if (copied) "COPIED" else "COPY",
+        style = MaterialTheme.typography.labelSmall,
+        color = if (copied) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+        fontSize = 10.sp,
+        letterSpacing = 0.6.sp,
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable {
+                clipboard.setText(AnnotatedString(text))
+                copied = true
+            }
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+    )
 }
 
 @Composable

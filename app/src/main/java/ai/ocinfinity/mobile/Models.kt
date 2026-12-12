@@ -110,6 +110,17 @@ data class ChatMessage(
     val error: String?,
     val cost: Double,
 ) {
+    /**
+     * What a reader means by "copy this message": the user's prompt, or the
+     * assistant's prose - not the reasoning and not the tool transcripts.
+     */
+    val copyText: String
+        get() = if (role == Role.User) {
+            text
+        } else {
+            parts.filterIsInstance<Part.Text>().joinToString("\n\n") { it.text }
+        }
+
     companion object {
         fun fromJson(o: JSONObject): ChatMessage? {
             val id = o.orEmpty("id").ifEmpty { System.nanoTime().toString() }
