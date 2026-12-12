@@ -81,7 +81,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val engine = EngineManager(app)
     private val notifier by lazy { SessionNotifier(app) }
     private var pendingSessionID: String? = null
-    private var terminal: EngineTerminal? = null
     private var api: Api? = null
     private var eventsCall: Call? = null
     private var streamGeneration = 0

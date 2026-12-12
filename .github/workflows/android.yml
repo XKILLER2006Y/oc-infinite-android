@@ -104,7 +104,9 @@ jobs:
         if: always()
         with:
           name: oc-infinite-mobile-debug
-          path: app/build/outputs/apk/debug/*.apk
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/androidTest/debug/*.apk
           if-no-files-found: warn
 
       - uses: actions/upload-artifact@v4
