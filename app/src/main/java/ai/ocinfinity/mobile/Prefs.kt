@@ -55,14 +55,28 @@ class Prefs(context: Context) {
         get() {
             val raw = sp.getString("servers", null) ?: return emptyList()
             return try {
-                JSONArray(raw).objects().map { ServerConfig.fromJson(it) }
+                JSONArray(raw).objects().map { o ->
+                    val stored = o.orEmpty("token")
+                    // Older builds wrote the token in the clear; that value is
+                    // read once and re-sealed by the next save.
+                    ServerConfig.fromJson(o).copy(
+                        token = if (stored.isBlank()) "" else secrets.open(stored) ?: stored,
+                    )
+                }
             } catch (e: Exception) {
                 emptyList()
             }
         }
         set(value) {
             val arr = JSONArray()
-            value.forEach { arr.put(it.toJson()) }
+            value.forEach { config ->
+                val o = config.toJson()
+                // A sealed blob is text, so it fits the same field. If the
+                // Keystore refuses, keep the value usable instead of crashing
+                // the pairing flow; the read path accepts either form.
+                o.put("token", if (config.token.isBlank()) "" else runCatching { secrets.seal(config.token) }.getOrDefault(config.token))
+                arr.put(o)
+            }
             sp.edit().putString("servers", arr.toString()).apply()
         }
 

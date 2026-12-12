@@ -17,6 +17,13 @@ import org.json.JSONObject
 
 enum class Screen { Connect, Sessions, Chat }
 
+/** A pairing link that arrived from outside; nothing happens until the user confirms. */
+data class PairingOffer(
+    val link: String,
+    val host: String,
+    val cleartext: Boolean,
+)
+
 /** A prompt the network has not acknowledged yet, shown so a send is never invisible. */
 data class PendingSend(
     val id: String,
@@ -34,6 +41,7 @@ data class UiState(
     val servers: List<ServerConfig> = emptyList(),
     val connecting: Boolean = false,
     val connectError: String? = null,
+    val pairingOffer: PairingOffer? = null,
     val info: ServerInfo? = null,
     val sessions: List<SessionInfo> = emptyList(),
     val sessionsLoading: Boolean = false,
@@ -116,7 +124,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun initialState(): UiState {
         val servers = prefs.servers
-        val active = servers.firstOrNull { it.id == prefs.activeId } ?: servers.firstOrNull()
+        // A null active id is a sign-out, not "pick the first server again":
+        // relaunching must not silently reconnect to the machine the user left.
+        val active = prefs.activeId?.let { id -> servers.firstOrNull { it.id == id } }
         return UiState(
             servers = servers,
             config = active,
@@ -412,13 +422,40 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         boot()
     }
 
+    /**
+     * A pairing link can arrive from any web page. Nothing is saved and no
+     * request is sent until the user confirms the host in a dialog.
+     */
+    fun offerPairing(link: String) {
+        val parsed = Api.parsePairingInput(link) ?: return
+        if (ui.pairingOffer?.link == link) return
+        val base = parsed.first.trimEnd('/')
+        ui = ui.copy(
+            pairingOffer = PairingOffer(
+                link = link,
+                host = base.removePrefix("http://").removePrefix("https://"),
+                cleartext = Api.cleartextRisk(base),
+            ),
+        )
+    }
+
+    fun confirmPairing() {
+        val offer = ui.pairingOffer ?: return
+        ui = ui.copy(pairingOffer = null)
+        pair(offer.link)
+    }
+
+    fun dismissPairing() {
+        if (ui.pairingOffer != null) ui = ui.copy(pairingOffer = null)
+    }
+
     fun pair(input: String) {
         val parsed = Api.parsePairingInput(input)
         if (parsed == null) {
             ui = ui.copy(connectError = "Paste the full pairing link, for example http://192.168.1.9:4096/auth/connect/CODE")
             return
         }
-        ui = ui.copy(connecting = true, connectError = null)
+        ui = ui.copy(connecting = true, connectError = null, pairingOffer = null)
         viewModelScope.launch {
             try {
                 val token = withContext(Dispatchers.IO) { Api.redeemPairing(parsed.first, parsed.second) }

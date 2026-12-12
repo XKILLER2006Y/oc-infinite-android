@@ -23,11 +23,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,9 +46,11 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ai.ocinfinity.mobile.Api
 import ai.ocinfinity.mobile.AppViewModel
 import ai.ocinfinity.mobile.EngineManager
 import ai.ocinfinity.mobile.EngineStatus
+import ai.ocinfinity.mobile.PairingOffer
 import ai.ocinfinity.mobile.ServerConfig
 import ai.ocinfinity.mobile.UiState
 
@@ -150,6 +154,15 @@ fun ConnectScreen(vm: AppViewModel) {
                     hint = "192.168.1.20:4096",
                     keyboard = KeyboardType.Uri,
                 )
+                if (address.isNotBlank() && Api.cleartextRisk(address)) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "This address is not encrypted (http). Use it only on a network you trust.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        lineHeight = 18.sp,
+                    )
+                }
                 Spacer(Modifier.height(10.dp))
                 Field(
                     value = token,
@@ -411,6 +424,39 @@ private fun EngineCard(vm: AppViewModel, ui: UiState, onStart: () -> Unit) {
             }
         }
     }
+}
+
+@Composable
+fun PairingDialog(offer: PairingOffer, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Pair with this server?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = offer.host,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontFamily = FontFamily.Monospace,
+                )
+                Text(
+                    text = "A link opened the app. Pairing gives that machine your prompts, files and permission decisions. If you did not start pairing on it, cancel.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    lineHeight = 18.sp,
+                )
+                if (offer.cleartext) {
+                    Text(
+                        text = "This address is http, not https. Anyone on the network can read or change the traffic, including the pairing code.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        lineHeight = 18.sp,
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("Pair") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable

@@ -427,5 +427,11 @@ class Api(val config: ServerConfig) {
             }
             return host == "127.0.0.1" || host == "localhost" || host == "::1"
         }
+
+        /** True when traffic would cross a network unencrypted. */
+        fun cleartextRisk(baseUrl: String): Boolean {
+            val normalized = normalizeBaseUrl(baseUrl)
+            return normalized.startsWith("http://") && !isLoopback(normalized)
+        }
     }
 }
