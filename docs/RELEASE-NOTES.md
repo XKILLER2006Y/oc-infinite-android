@@ -90,10 +90,15 @@ before they are unpacked into the APK, so a replaced or truncated release asset
 fails the build instead of shipping. The CA bundle is vendored in the repository
 for the same reason: what the build reads is what you can audit.
 
-`app-release.apk` is a **debug-key-signed sideload build** with minification
-off, not a store-ready signature. The keystore is generated fresh on every CI
-run, so installing over an older build may require an uninstall first. That is
-deliberate: this project builds for its own users, not for an app store.
+`app-release.apk` is a sideload build with minification off, not a store-ready
+artifact. From 1.7.1 it is signed with the project's own release key, kept in
+repository secrets, so later updates install straight over it. The release page
+appends the signature the run actually produced; a fork or a local build without
+the secret falls back to the debug key and says so.
+
+> Installing 1.7.1 over a 1.7.0 build needs one uninstall first: 1.7.0 was
+> debug-signed and Android refuses a signature change in place. Every release
+> after this one installs normally.
 
 Run IDs, the commit, artifact hashes and the two defects the physical Android 17
 phone caught in 1.6.0 are in `docs/VERIFICATION.md`.

@@ -16,3 +16,6 @@ kotlin-js-store/
 /app/src/main/assets/engine/
 /app/src/main/assets/cacert.pem
 /app/src/main/jniLibs/
+
+# Decoded from repository secrets by android.yml; never commit it.
+/release.jks

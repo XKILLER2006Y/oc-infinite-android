@@ -12,8 +12,8 @@ android {
         applicationId = "ai.ocinfinity.mobile"
         minSdk = 26
         targetSdk = 36
-        versionCode = 8
-        versionName = "1.7.0"
+        versionCode = 9
+        versionName = "1.7.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -37,13 +37,30 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // The release key lives in repository secrets (KEYSTORE_BASE64 and friends)
+    // and is decoded to release.jks before the build. Without it the release
+    // falls back to the debug key, so a local build still installs - but CI
+    // always has the keystore, so sideload updates keep the same signature.
+    signingConfigs {
+        create("release") {
+            val store = File(System.getenv("KEYSTORE_FILE") ?: "${rootDir}/release.jks")
+            if (store.isFile && store.length() > 0) {
+                storeFile = store
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS") ?: "oc-infinite"
+                keyPassword = System.getenv("KEY_PASSWORD") ?: System.getenv("KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Personal sideload builds: signed with the debug key so the artifact
-            // installs without a keystore in CI. Still non-debuggable and faster
-            // than the debug variant.
-            signingConfig = signingConfigs.getByName("debug")
+            // Non-debuggable and faster than the debug variant. Signed with the
+            // project key when it is present, debug key otherwise.
+            signingConfig = signingConfigs.getByName("release").storeFile?.let {
+                signingConfigs.getByName("release")
+            } ?: signingConfigs.getByName("debug")
         }
     }
 

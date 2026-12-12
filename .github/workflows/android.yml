@@ -65,8 +65,43 @@ jobs:
       - name: Assemble debug
         run: gradle :app:assembleDebug --stacktrace --no-daemon
 
+      # The release key lives in repository secrets. A fork or a local run has
+      # no secret, so the build still produces an installable debug-signed APK;
+      # the assertion below reports which one it got instead of guessing.
+      - name: Decode the release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "${KEYSTORE_BASE64:-}" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > release.jks
+            echo "keystore decoded ($(wc -c < release.jks) bytes)"
+          else
+            echo "no keystore secret in this run; the release will use the debug key"
+          fi
+
       - name: Assemble release
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle :app:assembleRelease --stacktrace --no-daemon
+
+      - name: Check the release signature
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/release/app-arm64-v8a-release.apk
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          "$tools/apksigner" verify --print-certs "$apk" > certs.txt
+          cat certs.txt
+          if [ -f release.jks ]; then
+            grep -q 'CN=OC Infinite' certs.txt \
+              || { echo "the release APK is not signed with the project key"; exit 1; }
+            echo "ok signed with the project release key"
+          else
+            grep -q 'CN=Android Debug' certs.txt \
+              || { echo "no keystore and not the debug key either"; exit 1; }
+            echo "warn no keystore in this run: debug-signed sideload build"
+          fi
 
       - name: Verify the APK actually carries the engine
         run: |
@@ -136,18 +171,23 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" app-release.apk app-release-x86_64.apk --clobber
           else
-            notes="docs/RELEASE-NOTES.md"
-            if [ -f "$notes" ]; then
-              gh release create "$tag" app-release.apk app-release-x86_64.apk \
-                --latest \
-                --title "OC Infinite $tag" \
-                --notes-file "$notes"
+            # State the signature the run actually produced, not the one the
+            # notes were written expecting.
+            notes="$(mktemp)"
+            if [ -f docs/RELEASE-NOTES.md ]; then
+              cp docs/RELEASE-NOTES.md "$notes"
             else
-              gh release create "$tag" app-release.apk app-release-x86_64.apk \
-                --latest \
-                --title "OC Infinite $tag" \
-                --notes "Native Android client with Node and the OpenCode engine embedded. Install the APK, tap Start engine, done — no Termux, no PC."
+              printf '%s\n' "Native Android client with Node and the OpenCode engine embedded. Install the APK, tap Start engine, done — no Termux, no PC." > "$notes"
             fi
+            if [ -f release.jks ]; then
+              printf '\n\nSigned with the project release key (`CN=OC Infinite`), so this installs over any 1.7.1 or later build without an uninstall.\n' >> "$notes"
+            else
+              printf '\n\nDebug-key-signed sideload build; no keystore secret was available in this run.\n' >> "$notes"
+            fi
+            gh release create "$tag" app-release.apk app-release-x86_64.apk \
+              --latest \
+              --title "OC Infinite $tag" \
+              --notes-file "$notes"
           fi
 
       - name: Upload build reports
