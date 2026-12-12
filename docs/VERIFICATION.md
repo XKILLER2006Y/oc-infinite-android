@@ -1,167 +1,84 @@
-# Verification - 1.5.0 (2026-12-12)
+# Verification — 1.6.0 (2026-12-12)
 
-Everything below is reproducible from GitHub Actions artifacts. No build ran on
-the user's machine. The headline of this release is the last missing piece of a
-real on-device development environment: a terminal. The engine now loads an NDK
-build of `node-pty` on bionic, so the shell inside the app is a real PTY, not a
-pipe. Alongside it: transcript paging, background notifications, project folders
-on shared storage, and an engine update channel that works without reinstalling
-the APK.
+Two claims carry this release: the terminal is a real VT cell grid, and the
+interface was rebuilt. Everything below was compiled and executed in GitHub
+Actions; no build ran on a user machine. The physical OnePlus 11R (Android 17,
+arm64) was used before it went away, and it found two defects the emulator had
+not — both are recorded here, with logs in `docs/device-runs/`.
 
 ## Runs
 
 | Run | Workflow | Commit / tag | Result |
 |---|---|---|---|
-| [48949611192](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48949611192) | engine | tag `engine-v0.2.1` | success: `pty` job (both ABIs) + `bundle` job with the PTY asset at the CLI's path |
-| [48951940518](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48951940518) | android | `43b459d` (main) | success: **76 unit tests**, debug + release APKs, PTY assets verified inside the APK |
-| [48951158114](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48951158114) | device | `078569d` (main) | success: **14 instrumented tests, 0 failures, 1 documented skip** |
+| [48955525138](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48955525138) | android | `1a5f75b` | success: **99 unit tests**, debug + release + androidTest APKs |
+| [48956990609](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48956990609) | android | `2483cde` | success: test APK made dependent on the Android coroutine handler |
+| [48957691554](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48957691554) | android | `f05404c` | success: the real fix — ticket header + test handler shim |
+| [48958221833](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48958221833) | device | `cd752af` | success: **API 34 and API 36, 15 tests each, 0 failures, 1 documented skip** |
 
-Earlier runs kept as history:
-[48948523904](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48948523904)
-(device, PTY create 500 - the bundle was missing the CLI's asset path),
-[48950159569](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48950159569)
-(device, compile error in the new probe),
-[48950626137](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48950626137)
-(device, hosted-provider assertion matched the prompt instead of the answer).
+Earlier failures kept as history: [48954596731](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48954596731)
+(android, two test expectations still described the folded-text terminal),
+[48954426220](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48954426220)
+(android, duplicate `terminal` field from the ViewModel rewrite).
 
 ## Unit tests
 
-`test-reports` from run 48951940518:
+`test-reports` from run 48957691554:
 
 ```
-76 tests, 0 failures, 0 ignored - 100% success rate
+99 tests, 0 failures, 0 ignored - 100% success rate
 ```
 
-New coverage in this release:
+New in this release, replacing `TerminalTextTest` (8 cases, deleted with the
+folder that folded escape sequences into strings):
 
-- `ApiInputTest` (12): paging with `cursor` never sends `order`, `mergeOlder`
-  keeps the older prefix and ignores blank pages.
-- `TerminalTextTest` (8): ANSI stripping, `\r` rewrite, backspace folding, split
-  escape sequences, the 80 K cap, CRLF.
-- `EngineUpdaterTest` (6): semver comparison, `engine-*` asset selection, tar.gz
-  round-trip, traversal refusal, and the rule that a glibc `.node` is skipped
-  while `pty/*/pty.node` survives.
-- `EngineEnvTest` (7, one new): `OPENCODE_NODE_PTY_PATH` is exported only when a
-  PTY wrapper exists.
-- `NotifyPolicyTest` (5): 8 s dedupe per session, reply vs permission routing.
-- Plus the existing `DiagnosticsTest`, `FmtTest`, `ModelsTest`,
-  `SecretStoreTest`, `ToolchainTest`, `DayBucketTest`, `MarkdownParserTest`.
+- `TerminalModelTest` (26): cursor addressing, erase display/line, insert and
+  delete line/character, scroll regions, the alternate screen, SGR attributes,
+  256/true colour, DEC line drawing, wide characters, DSR/DA replies.
+- `Utf8StreamTest` (3): a multi-byte glyph split across frames survives.
+- `TerminalRunsTest` (2): cells collapse into styled runs, colour changes split.
 
 ## Device tests
 
-`device-evidence` from run 48951158114 (`evidence/device-5/test-result.xml`):
+`device-evidence-34` and `device-evidence-36` from run 48958221833 report the
+same on both API levels:
 
 ```
-tests=14 failures=0 errors=0 skipped=1
+tests=15 failures=0 errors=0 skipped=1
 AgentLoopTest, ConnectScreenTest (x3), EngineBootTest (x2), NotificationTest (x2),
-PtyTest, RealProviderTest (skipped), ShippedToolsTest (x3), StorageTest
+PtyTest, RealProviderTest (skipped), ShippedToolsTest (x3), StorageTest,
+TerminalFlowTest
 ```
 
-### Terminal - the new capability
+`RealProviderTest` skips itself when the free hosted model refuses the runner's
+IP; it reports SKIPPED rather than passing on an empty answer.
 
-`PtyTest` does not inspect log text; it asserts on a file the PTY command wrote:
+### Terminal, end to end
 
-- `POST /api/pty` returns 200 and `status=running`
-- `bash -lc 'echo oc-pty-ok > $HOME/pty-probe.txt'` runs inside the PTY
-- the process exits with code `0`
-- the file contains `oc-pty-ok`
+`TerminalFlowTest` opens a real PTY through the engine, writes
+`ESC[2J ESC[1;1H OC_VT_OK`, and asserts the *model's* first row — not a log line.
+It also waits for `/api/info` before connecting, because `EngineRuntime.start`
+returns before Node binds the port. It passes on API 34 and 36.
 
-If the bionic addon failed to load, `pty create` returns a 500 with the engine's
-error ref and the test fails with the engine log attached. It passed, which means
-`forkpty` ran under Android's seccomp as a child of the app.
+`PtyTest` keeps the 1.5.0 packaging proof green: the bionic `pty.node` loads,
+`forkpty` runs bash, exit code 0, probe file written.
 
-Two packaging facts made that work, both proven by the `engine` run and by
-inspecting the published APK:
+### What the phone caught
 
-- the CLI entry hard-codes `OPENCODE_NODE_PTY_PATH` to
-  `assets/@lydell/node-pty-linux-arm64/lib/index.js`, so the bundle carries a
-  53-byte stub there that requires `pty/index.js`
-- `pty/index.js` picks `arm64` or `x86_64` from `process.arch`, and both
-  `pty.node` builds ship in the same APK
+The arm64 hardware run (CPH2487, Android 17, KernelSU root) ran the same 15-test
+suite and reported 4 failures — 11 passing, including the engine and PTY tests.
+Raw output: `docs/device-runs/20261212-a17-findings-1.txt` and `-2.txt`.
 
-### Background notifications
+1. **The terminal had never really opened.** `POST /api/pty/:id/connect-token`
+   requires `x-opencode-ticket: 1` — the engine uses it to force a CORS preflight
+   so browser pages cannot mint tickets. The app sent no header, so every open
+   returned `Forbidden`. Fixed in `f05404c`; the emulator jobs now prove it.
+2. **Compose tests could not bootstrap on API 36+.** `kotlinx-coroutines-test`
+   requires a handler named `kotlinx.coroutines.android.AndroidExceptionPreHandler`
+   to be ServiceLoader-discoverable. AGP strips that class from the test APK
+   (the app already ships it), and on API 36 instrumentation resolves coroutines
+   from the test APK, so the suite died before its first assertion. A test-source
+   stand-in with the exact name plus a `META-INF/services` entry makes the test
+   APK self-sufficient; API 36 now passes all 15.
 
-`NotificationTest` posts through the real `NotificationManager` and reads the
-active notifications back: one on `session_replies`, one on
-`session_permissions`. `EngineNotifier` only runs while the foreground service
-is alive; it listens to `/api/event` and never fires for the session that is on
-screen.
-
-### Project folders
-
-`StorageTest` grants all-files access via `appops`, creates a folder under
-`/sdcard/Download`, then proves the **engine's own shell** wrote
-`oc-storage-ok` there through `/api/shell` - not the test process. That is the
-difference between the app being allowed to write and the agent being able to.
-
-### Hosted provider
-
-`RealProviderTest` created a session on the builtin `opencode` provider
-(`seaglass-alpha-free`, no key required), sent a prompt and waited. The provider
-returned `finish:"error"` with an empty content array; the test detected that the
-refusal was the host's (not a transport bug), reported `SKIPPED` with the
-provider's own body, and the rest of the suite continued. The skip is honest: the
-free tier is rate-limited per address. Add a key in Settings to run the same loop
-against a paid account.
-
-## Published artifacts
-
-Tag: `app-v1.5.0`, run
-[48951940518](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/48951940518),
-marked latest.
-
-- `app-release.apk` (arm64-v8a) - 89,635,846 bytes,
-  SHA-256 `DAE4A2E2A21E8E4604C49C3AC4383AD1783B93F1CF2C4105E35CB706BD0EB889`
-- `app-release-x86_64.apk` - 89,088,832 bytes,
-  SHA-256 `8DC40EC81AFB0803E36851CA282D5998E18D16E9264B707CA3E7C656E99D1D4A`
-- `https://github.com/XKILLER2006Y/oc-infinite-android/releases/latest/download/app-release.apk`
-  resolves to this release with HTTP 200 (redirect checked with HEAD).
-
-APK contents verified from the downloaded arm64 split:
-
-```
-assets/engine/VERSION                                  engine-v0.2.1
-assets/engine/pty/index.js                             398 B
-assets/engine/pty/arm64/build/Release/pty.node         70,760 B
-assets/engine/pty/x86_64/build/Release/pty.node        65,776 B
-assets/engine/assets/@lydell/node-pty-linux-arm64/lib/index.js   53 B
-```
-
-`node-pty` links only `libc++_shared.so`, `libm.so`, `libdl.so`, `libc.so`
-(checked with `readelf -d` in WSL before the release), which is why it loads on
-bionic while the glibc addons do not.
-
-## What this release adds
-
-- **Terminal**: PTY addon built in CI with the NDK against the exact Termux
-  `nodejs-lts` version the runtime ships; wrapper selects the ABI; the app opens
-  it from the chat top bar, sends keystrokes over the engine's WebSocket and
-  renders folded line text (`TerminalText`).
-- **Transcript paging**: the newest page loads first; scrolling to the top
-  fetches the previous page with `cursor` and holds the scroll position
-  (`prependGeneration`/`prepended`), so long sessions no longer stop at 200
-  messages.
-- **Background notifications**: replies and permission requests while the app is
-  away, deduped per session, tap opens that session (`SessionNotifier`,
-  `EngineNotifier`).
-- **Project folders**: folder picker plus a Settings row for all-files access;
-  the engine's shell can read and write the chosen directory, including
-  `/sdcard/Download`.
-- **Engine updates**: Settings asks GitHub for the newest `engine-*` release,
-  compares semver, downloads, extracts with a pure-Kotlin tar reader, swaps the
-  directory atomically, restarts the engine, and keeps the APK copy as a
-  fallback via the `.bundled` marker.
-
-## Remaining honest limits
-
-- `@parcel/watcher`'s native binding is absent; the engine falls back to
-  `fs.watch`, so recursive watch depth is reduced.
-- `photon` and `ffi-rs` are absent; features that call them fail soft.
-- The terminal folds line text; it is not a full VT screen emulator, so curses
-  UIs render poorly even though the PTY itself is real.
-- The hosted-provider loop is proven end to end with a mock provider on device;
-  the free hosted model can refuse per IP, and the test says so instead of
-  failing.
-- All-files access (`MANAGE_EXTERNAL_STORAGE`) is fine for sideloading but is not
-  a Play Store permission; without it only the app's private workspace is
-  writable.
+Both are the kind of defect a green emulator run alone would not have found,
+which is why the physical run stays in the record even though it failed.

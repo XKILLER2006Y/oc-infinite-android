@@ -186,29 +186,31 @@ fun SessionsScreen(vm: AppViewModel) {
                 }
             }
 
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(140.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color.Transparent, MaterialTheme.colorScheme.background),
+            if (ui.sessions.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(140.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Transparent, MaterialTheme.colorScheme.background),
+                            ),
                         ),
-                    ),
-            )
-
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = 22.dp),
-            ) {
-                PrimaryAction(
-                    text = "New session",
-                    modifier = Modifier.widthIn(min = 200.dp),
-                    onClick = { vm.newSession() },
                 )
+
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 22.dp),
+                ) {
+                    PrimaryAction(
+                        text = "New session",
+                        modifier = Modifier.widthIn(min = 200.dp),
+                        onClick = { vm.newSession() },
+                    )
+                }
             }
         }
     }
