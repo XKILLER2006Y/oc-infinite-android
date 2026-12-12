@@ -96,7 +96,6 @@ dependencies {
     // test APK itself. Without these the whole Compose suite dies with
     // "Exception handler was not found via a ServiceLoader" on API 36+.
     androidTestImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
-    androidTestImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

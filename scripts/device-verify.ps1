@@ -101,6 +101,12 @@ if ($LASTEXITCODE -ne 0) { throw "app install failed:`n$appInstall" }
 Write-Host "app installed: $($appInstall.Trim())"
 
 $testInstall = & $script:adb @device install -r -t $testApk.FullName 2>&1 | Out-String
+if ($LASTEXITCODE -ne 0 -and $testInstall -match 'UPDATE_INCOMPATIBLE') {
+    # Every CI run signs with a fresh debug keystore, so the previous test
+    # package is never upgrade-compatible.
+    & $script:adb @device uninstall $testPackage 2>&1 | Out-Null
+    $testInstall = & $script:adb @device install -r -t $testApk.FullName 2>&1 | Out-String
+}
 if ($LASTEXITCODE -ne 0) { throw "test install failed:`n$testInstall" }
 Write-Host "tests installed: $($testInstall.Trim())"
 

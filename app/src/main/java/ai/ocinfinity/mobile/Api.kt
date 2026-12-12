@@ -146,7 +146,16 @@ class Api(val config: ServerConfig) {
     }
 
     fun ptyConnectTicket(ptyID: String, directory: String?): String {
-        val root = JSONObject(call(withLocation("/api/pty/$ptyID/connect-token", directory), "POST", "{}"))
+        // The engine refuses to mint a ticket unless this header is present;
+        // without it every terminal opens to a Forbidden error.
+        val root = JSONObject(
+            call(
+                withLocation("/api/pty/$ptyID/connect-token", directory),
+                "POST",
+                "{}",
+                mapOf("x-opencode-ticket" to "1"),
+            ),
+        )
         return root.getJSONObject("data").getString("ticket")
     }
 
@@ -269,11 +278,17 @@ class Api(val config: ServerConfig) {
         return call
     }
 
-    private fun buildRequest(path: String, method: String, body: String?): Request {
+    private fun buildRequest(
+        path: String,
+        method: String,
+        body: String?,
+        headers: Map<String, String> = emptyMap(),
+    ): Request {
         val builder = Request.Builder()
             .url(baseUrl + path)
             .header("Authorization", auth)
             .header("Accept", "application/json")
+        headers.forEach { (name, value) -> builder.header(name, value) }
         when (method) {
             "GET" -> builder.get()
             "DELETE" -> builder.delete()
@@ -282,9 +297,14 @@ class Api(val config: ServerConfig) {
         return builder.build()
     }
 
-    private fun call(path: String, method: String = "GET", body: String? = null): String {
+    private fun call(
+        path: String,
+        method: String = "GET",
+        body: String? = null,
+        headers: Map<String, String> = emptyMap(),
+    ): String {
         return try {
-            client.newCall(buildRequest(path, method, body)).execute().use { response ->
+            client.newCall(buildRequest(path, method, body, headers)).execute().use { response ->
                 val text = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     throw ApiException(readError(text, response.code), response.code)
