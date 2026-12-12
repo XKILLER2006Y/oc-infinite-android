@@ -9,6 +9,8 @@ set -euo pipefail
 
 arch="${1:?usage: build-pty.sh <aarch64|x86_64> [out]}"
 out="${2:-out}"
+mkdir -p "$out"
+out="$(cd "$out" && pwd)"
 case "$arch" in
   aarch64) pty_dir=arm64; triple=aarch64-linux-android ;;
   x86_64) pty_dir=x86_64; triple=x86_64-linux-android ;;
