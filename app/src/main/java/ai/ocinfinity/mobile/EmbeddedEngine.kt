@@ -327,29 +327,30 @@ object EngineRuntime {
     private fun pumpLog(context: Context, started: Process) {
         val log = logFile(context)
         val thread = Thread({
-            var out: java.io.FileOutputStream? = null
             try {
-                out = java.io.FileOutputStream(log, true)
-                val buffer = ByteArray(8 * 1024)
-                started.inputStream.use { input ->
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        out.write(buffer, 0, read)
-                        out.flush()
-                        if (log.length() > EngineLog.LIMIT) {
-                            // The stream's position is stale after truncation, so
-                            // close it, trim, and append from a fresh one.
-                            out.close()
-                            EngineLog.trim(log)
-                            out = java.io.FileOutputStream(log, true)
+                var out = java.io.FileOutputStream(log, true)
+                try {
+                    val buffer = ByteArray(8 * 1024)
+                    started.inputStream.use { input ->
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            out.write(buffer, 0, read)
+                            out.flush()
+                            if (log.length() > EngineLog.LIMIT) {
+                                // The stream's position is stale after truncation,
+                                // so close it, trim, and append from a fresh one.
+                                out.close()
+                                EngineLog.trim(log)
+                                out = java.io.FileOutputStream(log, true)
+                            }
                         }
                     }
+                } finally {
+                    runCatching { out.close() }
                 }
             } catch (_: Exception) {
                 // The process died or the file went away; the caller reports it.
-            } finally {
-                runCatching { out?.close() }
             }
         }, "engine-log")
         thread.isDaemon = true
