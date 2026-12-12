@@ -100,7 +100,10 @@ data class UiState(
     val connected: Boolean get() = config != null && info != null
 }
 
-class AppViewModel(app: Application) : AndroidViewModel(app) {
+class AppViewModel @JvmOverloads constructor(
+    app: Application,
+    autoProbe: Boolean = true,
+) : AndroidViewModel(app) {
     private val prefs: Prefs = (app as OcApp).prefs
     private val engine = EngineManager(app)
     private val notifier by lazy { SessionNotifier(app) }
@@ -150,7 +153,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             api = Api(active)
             boot()
         }
-        probeEngine(autoStart = true)
+        // Layout tests render the first screen without booting an engine.
+        if (autoProbe) probeEngine(autoStart = true)
     }
 
     // ---- on-device engine ----

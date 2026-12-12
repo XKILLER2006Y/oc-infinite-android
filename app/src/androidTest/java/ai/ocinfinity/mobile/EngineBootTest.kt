@@ -86,10 +86,18 @@ class EngineBootTest {
     @Test
     fun engineServesTheRealApiOnDevice() {
         assumeTrue("embedded Node runtime not staged in this build", EngineRuntime.available(context))
+        val startedAt = android.os.SystemClock.elapsedRealtime()
         val start = EngineRuntime.start(context)
         assertTrue("engine failed to start: ${EngineRuntime.lastError}", start.isSuccess)
         try {
             val info = waitFor("/api/info")
+            val readyMs = android.os.SystemClock.elapsedRealtime() - startedAt
+            Log.i(TAG, "engine ready in $readyMs ms")
+            // A budget, not a benchmark: the first start unpacks the bundle on a
+            // cold emulator, so the number is generous. It exists to catch a
+            // regression from seconds to minutes, and it puts the real cold-start
+            // time in the device evidence.
+            assertTrue("engine took $readyMs ms to answer /api/info", readyMs < 90_000)
             Log.i(TAG, "info: $info")
             assertTrue("unexpected /api/info payload: $info", info.contains("\"version\""))
             assertTrue("no loopback url in $info", info.contains("127.0.0.1") || info.contains("localhost"))
