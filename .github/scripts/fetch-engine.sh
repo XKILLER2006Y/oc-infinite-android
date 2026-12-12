@@ -12,7 +12,7 @@
 
 set -euo pipefail
 
-engine_tag="${1:-${ENGINE_TAG:-engine-v0.2.0}}"
+engine_tag="${1:-${ENGINE_TAG:-engine-v0.2.1}}"
 runtime_tag="${2:-${RUNTIME_TAG:-runtime-v0.1.2}}"
 repo="${REPO:-XKILLER2006Y/oc-infinite-android}"
 base="https://github.com/$repo/releases/download"
@@ -73,4 +73,5 @@ echo "engine assets: $(find "$app/assets/engine" -type f | wc -l) files, $(du -s
 echo "native libs:   $(
   find "$app/jniLibs" -name '*.so' | wc -l
 ) files, $(du -sh "$app/jniLibs" | cut -f1)"
+
 
