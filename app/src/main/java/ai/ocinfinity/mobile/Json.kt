@@ -5,8 +5,9 @@ import org.json.JSONObject
 
 fun JSONObject.str(key: String): String? {
     if (!has(key) || isNull(key)) return null
-    val value = optString(key)
-    return value.ifEmpty { null }
+    // A present-but-empty string is a value, not a missing field. Callers that
+    // need a meaningful value check isBlank() themselves.
+    return optString(key)
 }
 
 fun JSONObject.orEmpty(key: String): String = str(key) ?: ""

@@ -25,6 +25,15 @@ class PairingInputTest {
     }
 
     @Test
+    fun `loopback is more than three literals`() {
+        assertTrue(Api.isLoopback("http://127.0.0.2:4096"))
+        assertTrue(Api.isLoopback("HTTP://LOCALHOST:4096"))
+        assertTrue(Api.isLoopback("http://[0:0:0:0:0:0:0:1]:4096"))
+        assertTrue(Api.isLoopback("http://dev.localhost"))
+        assertFalse(Api.isLoopback("http://192.168.1.9:4096"))
+    }
+
+    @Test
     fun `cleartext risk is plain http off loopback`() {
         assertTrue(Api.cleartextRisk("192.168.1.9:4096"))
         assertTrue(Api.cleartextRisk("http://10.0.0.5:4096"))

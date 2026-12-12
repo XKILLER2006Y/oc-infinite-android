@@ -487,7 +487,7 @@ private fun CopyLabel(text: String) {
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = if (copied) "COPIED" else "COPY",
+            text = if (copied) "COPIED" else "COPY TEXT",
             style = MaterialTheme.typography.labelSmall,
             color = if (copied) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 10.sp,

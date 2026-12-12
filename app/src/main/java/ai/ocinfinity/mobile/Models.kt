@@ -123,7 +123,10 @@ data class ChatMessage(
 
     companion object {
         fun fromJson(o: JSONObject): ChatMessage? {
-            val id = o.orEmpty("id").ifEmpty { System.nanoTime().toString() }
+            // The protocol makes id mandatory. Inventing one makes Compose keys
+            // change on every refetch and defeats mergeOlder's dedupe; a
+            // malformed message is better dropped than given a fake identity.
+            val id = o.str("id")?.takeIf { it.isNotBlank() } ?: return null
             val created = o.objOrNull("time")?.optLong("created", 0L) ?: 0L
             when (o.str("type")) {
                 "user" -> return ChatMessage(
@@ -151,7 +154,10 @@ data class ChatMessage(
                     }
                     val time = o.objOrNull("time")
                     val completed = time != null && time.has("completed") && !time.isNull("completed")
-                    val error = o.objOrNull("error")?.let { it.str("message") ?: it.str("type") }
+                    val error = o.objOrNull("error")?.let {
+                it.str("message")?.takeIf { s -> s.isNotBlank() }
+                    ?: it.str("type")?.takeIf { s -> s.isNotBlank() }
+            }
                     return ChatMessage(
                         id = id,
                         role = Role.Assistant,
@@ -218,7 +224,10 @@ data class ChatMessage(
                 ?.mapNotNull { it.str("text") }
                 ?.filter { it.isNotBlank() }
                 ?.joinToString("\n")
-            val error = state?.objOrNull("error")?.let { it.str("message") ?: it.str("type") }
+            val error = state?.objOrNull("error")?.let {
+                it.str("message")?.takeIf { s -> s.isNotBlank() }
+                    ?: it.str("type")?.takeIf { s -> s.isNotBlank() }
+            }
             return Part.Tool(
                 id = o.orEmpty("id"),
                 name = name,
@@ -260,7 +269,8 @@ data class PermissionRequest(
             action = o.orEmpty("action").ifEmpty { "permission" },
             resources = o.stringList("resources"),
             message = o.str("message"),
-            source = o.objOrNull("source")?.str("type") ?: o.objOrNull("source")?.str("name"),
+            source = o.objOrNull("source")?.str("type")?.takeIf { s -> s.isNotBlank() }
+                ?: o.objOrNull("source")?.str("name")?.takeIf { s -> s.isNotBlank() },
         )
     }
 }

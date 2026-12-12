@@ -329,7 +329,10 @@ class Api(val config: ServerConfig) {
         if (text.isBlank()) return "Server returned $code"
         return try {
             val obj = JSONObject(text)
-            obj.str("message") ?: obj.str("_tag") ?: obj.str("error") ?: "Server returned $code"
+            obj.str("message")?.takeIf { it.isNotBlank() }
+                ?: obj.str("_tag")?.takeIf { it.isNotBlank() }
+                ?: obj.str("error")?.takeIf { it.isNotBlank() }
+                ?: "Server returned $code"
         } catch (e: Exception) {
             text.take(300)
         }
@@ -416,7 +419,7 @@ class Api(val config: ServerConfig) {
 
         /** True for an address that can only reach this phone's own engine. */
         fun isLoopback(url: String): Boolean {
-            val authority = url.trim()
+            val authority = url.trim().lowercase()
                 .removePrefix("http://")
                 .removePrefix("https://")
                 .substringBefore('/')
@@ -425,7 +428,13 @@ class Api(val config: ServerConfig) {
             } else {
                 authority.substringBefore(':')
             }
-            return host == "127.0.0.1" || host == "localhost" || host == "::1"
+            if (host == "localhost" || host.endsWith(".localhost")) return true
+            if (host == "::1" || host == "0:0:0:0:0:0:0:1" || host == "0::1") return true
+            // All of 127.0.0.0/8 is loopback, not only 127.0.0.1.
+            val parts = host.split('.')
+            if (parts.size != 4) return false
+            val octets = parts.map { it.toIntOrNull() ?: return false }
+            return octets.all { it in 0..255 } && octets[0] == 127
         }
 
         /** True when traffic would cross a network unencrypted. */

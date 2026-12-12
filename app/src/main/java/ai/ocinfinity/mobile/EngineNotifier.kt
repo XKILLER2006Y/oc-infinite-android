@@ -17,7 +17,6 @@ class EngineNotifier(private val context: Context) {
     private val stop = AtomicBoolean(false)
     private val running = HashSet<String>()
     private val lastReplyAt = HashMap<String, Long>()
-    private val titles = HashMap<String, String>()
     private var work: java.util.concurrent.ExecutorService? = null
     private var thread: Thread? = null
 
@@ -74,9 +73,9 @@ class EngineNotifier(private val context: Context) {
         val data = event.objOrNull("data") ?: return
         when (type) {
             "permission.asked" -> {
-                val sessionID = data.str("sessionID") ?: return
+                val sessionID = data.str("sessionID")?.takeIf { it.isNotBlank() } ?: return
                 if (!shouldNotify()) return
-                val requestID = data.str("id") ?: sessionID
+                val requestID = data.str("id")?.takeIf { it.isNotBlank() } ?: sessionID
                 val action = data.str("action").orEmpty()
                 val detail = data.stringList("resources").firstOrNull().orEmpty()
                 work?.execute {
@@ -89,8 +88,15 @@ class EngineNotifier(private val context: Context) {
                 }
             }
 
+            // Another client (or this one, from the foreground) answered. A
+            // stale "Permission needed" is worse than no notification.
+            "permission.replied" -> {
+                val requestID = data.str("requestID")?.takeIf { it.isNotBlank() } ?: return
+                work?.execute { notifier.cancelPermission(requestID) }
+            }
+
             "session.status" -> {
-                val sessionID = data.str("sessionID") ?: return
+                val sessionID = data.str("sessionID")?.takeIf { it.isNotBlank() } ?: return
                 when (data.objOrNull("status")?.str("type")) {
                     "busy" -> running.add(sessionID)
                     "idle" -> if (running.remove(sessionID)) reply(sessionID)
@@ -100,7 +106,7 @@ class EngineNotifier(private val context: Context) {
             // Older servers emit only this one; newer ones emit both, which the
             // dedupe window below collapses.
             "session.idle" -> {
-                val sessionID = data.str("sessionID") ?: return
+                val sessionID = data.str("sessionID")?.takeIf { it.isNotBlank() } ?: return
                 running.remove(sessionID)
                 reply(sessionID)
             }
@@ -118,18 +124,15 @@ class EngineNotifier(private val context: Context) {
     private fun shouldNotify(): Boolean =
         !stop.get() && !AppForeground.visible && notifier.notificationsEnabled()
 
-    /** Cached after the first lookup; a notification is worth one small GET. */
+    /** Read on demand so a rename shows up in the next notification. */
     private fun titleOf(sessionID: String): String {
-        titles[sessionID]?.let { return it }
         val config = ServerConfig(
             id = EngineRuntime.LOCAL_URL,
             label = "On this phone",
             baseUrl = EngineRuntime.LOCAL_URL,
             token = Prefs(context).localToken,
         )
-        val title = runCatching { Api(config).session(sessionID).title }.getOrNull().orEmpty()
-        if (title.isNotBlank()) titles[sessionID] = title
-        return title
+        return runCatching { Api(config).session(sessionID).title }.getOrNull().orEmpty()
     }
 }
 
