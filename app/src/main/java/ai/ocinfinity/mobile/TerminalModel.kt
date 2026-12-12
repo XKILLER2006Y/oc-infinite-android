@@ -70,6 +70,15 @@ class TerminalModel(cols: Int = 80, rows: Int = 24) {
 
     private val responses = StringBuilder()
 
+    /**
+     * Rows pushed off the top of the full screen, oldest first. Only full-screen
+     * scrolling fills this: a scroll region inside a `vim` pane must not leak
+     * into the shell's history.
+     */
+    private val history = ArrayDeque<Array<TerminalCell>>()
+
+    val historySize: Int get() = history.size
+
     private var state = State.GROUND
     private val csi = StringBuilder()
     private val osc = StringBuilder()
@@ -79,6 +88,9 @@ class TerminalModel(cols: Int = 80, rows: Int = 24) {
     private enum class State { GROUND, ESCAPE, CSI, OSC, STRING, CHARSET }
 
     fun cell(row: Int, col: Int): TerminalCell = buffer[row * cols + col]
+
+    /** One scrollback row, width captured when it left the screen. */
+    fun historyRow(row: Int): Array<TerminalCell> = history[row]
 
     /** Cursor position reports, DA and window size answers the app must write back. */
     fun takeResponses(): String {
@@ -111,6 +123,7 @@ class TerminalModel(cols: Int = 80, rows: Int = 24) {
     fun reset() {
         buffer = blankGrid(cols, rows)
         normalBuffer = null
+        history.clear()
         cursorRow = 0
         cursorCol = 0
         cursorVisible = true
@@ -146,6 +159,25 @@ class TerminalModel(cols: Int = 80, rows: Int = 24) {
         val c = newCols.coerceIn(MIN_COLS, MAX_COLS)
         val r = newRows.coerceIn(MIN_ROWS, MAX_ROWS)
         if (c == cols && r == rows) return
+        // Shrinking keeps the cursor on screen the way xterm does: rows go from
+        // the bottom when there is room, and from the top (into scrollback) only
+        // as many as the cursor needs. The alt screen has no scrollback, so it
+        // always trims from the bottom.
+        if (normalBuffer == null && r < rows) {
+            val overflow = (cursorRow - (r - 1)).coerceAtLeast(0)
+            if (overflow > 0) {
+                for (row in 0 until overflow) pushHistory(row)
+                val shifted = blankGrid(cols, rows)
+                for (row in overflow until rows) {
+                    for (col in 0 until cols) {
+                        shifted[(row - overflow) * cols + col] = buffer[row * cols + col]
+                    }
+                }
+                buffer = shifted
+                cursorRow -= overflow
+                savedRow = (savedRow - overflow).coerceAtLeast(0)
+            }
+        }
         buffer = resized(buffer, cols, rows, c, r)
         normalBuffer = normalBuffer?.let { resized(it, cols, rows, c, r) }
         cols = c
@@ -631,6 +663,11 @@ class TerminalModel(cols: Int = 80, rows: Int = 24) {
                 for (row in 0 until cursorRow) blankRow(row)
                 eraseLine(cursorRow, 0, cursorCol)
             }
+            2 -> for (row in 0 until rows) blankRow(row)
+            3 -> {
+                for (row in 0 until rows) blankRow(row)
+                history.clear()
+            }
             else -> for (row in 0 until rows) blankRow(row)
         }
     }
@@ -652,10 +689,18 @@ class TerminalModel(cols: Int = 80, rows: Int = 24) {
         if (height <= 0) return
         val shift = count.coerceIn(0, height)
         if (shift == 0) return
+        if (top == 0 && bottom == rows - 1) {
+            for (row in 0 until shift) pushHistory(row)
+        }
         for (row in top..bottom) {
             val source = row + shift
             if (source <= bottom) copyRow(source, row) else blankRow(row)
         }
+    }
+
+    private fun pushHistory(row: Int) {
+        history.addLast(Array(cols) { col -> buffer[row * cols + col] })
+        if (history.size > HISTORY_LIMIT) history.removeFirst()
     }
 
     private fun scrollDown(top: Int, bottom: Int, count: Int) {
@@ -766,6 +811,9 @@ class TerminalModel(cols: Int = 80, rows: Int = 24) {
         const val MIN_ROWS = 1
         const val MAX_ROWS = 300
         const val TRUE_COLOR = 0x1000000
+
+        /** Long enough for a build log, small enough to stay cheap on a phone. */
+        const val HISTORY_LIMIT = 2_000
 
         private fun blankGrid(cols: Int, rows: Int): Array<TerminalCell> =
             Array(cols * rows) { TerminalCell() }

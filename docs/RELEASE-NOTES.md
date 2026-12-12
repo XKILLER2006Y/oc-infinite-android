@@ -1,61 +1,58 @@
-# OC Infinite 1.6.0 — the terminal is real, the interface grew up
+# OC Infinite 1.7.0 - scrollback, so the terminal remembers
 
-Two things changed enough to earn a version bump.
+A terminal that forgets is not a terminal. When output scrolled past the top of
+the screen, 1.6.0 dropped it: fine for `htop`, useless after a build log, a stack
+trace or a long `ls`. This release keeps what left the screen and gives you a way
+back to it.
 
-## The terminal is an emulator, not a transcript
+## What changed
 
-1.5.0 proved the shell: a real bionic PTY under the app's own uid. This release
-makes what that shell paints actually visible.
+**Scrollback, capped at 2,000 rows.** `TerminalModel` stores a row the moment
+full-screen scrolling pushes it off the top, with its colours and attributes
+intact. The cap is deliberate: a build log fits comfortably, and a runaway
+`yes` cannot eat the phone's memory.
 
-- A Kotlin VT parser and cell grid replace the line-folding view. Cursor
-  addressing, erase in display/line, insert and delete line/character, scroll
-  regions with history, the alternate screen (`47`, `1047`, `1049`), and
-  `CSI 6n`/`CSI c` replies.
-- Colour is real: SGR 16, 256 and 24-bit, plus bold, italic, underline, strike,
-  dim, reverse and hidden. DEC line drawing and wide CJK/emoji cells are handled
-  with their own width table.
-- Bytes are decoded incrementally, so a UTF-8 sequence split across two
-  WebSocket frames no longer prints a replacement glyph.
-- Bracketed paste and application cursor mode work, which is what `vim` and
-  `less` check for.
-- Input: a hardware keyboard sends Enter, Tab, Esc, arrows, Page keys and
-  Ctrl+letter; a one-thumb bar sends esc, tab, ctrl, alt, `⌃C`, arrows, copy,
-  paste and clear. Ctrl/alt latch for the next key, then release.
+**Only full-screen scrolling counts.** Scroll regions are how `vim` and `less`
+paint panes; those rows must not leak into the shell's history. `DL`/`IL` inside
+a region likewise leave history alone.
 
-Out of scope, stated plainly: sixel, the kitty graphics protocol, and mouse
-reporting. Those need a GPU surface, not a text grid.
+**`ED 3` clears it.** Programs that ask the terminal to drop scrollback
+(`printf '\033[3J'`, `clear -x`) get exactly that, and `reset`/`RIS` clears it
+too.
 
-## The interface was rebuilt around the OpenCode app
+**Drag to travel, tap to return.** Drag vertically over the screen to move
+through history line by line, with the cursor hidden while you are reading the
+past. A `↓ N` pill appears in the corner showing how far back you are; one tap
+snaps you to live output, and typing does the same thing automatically. New
+output does not drag the view while you are reading, and the alt screen (`vim`,
+`htop`) never touches history at all.
 
-- One type ramp with tight tracking replaces the ad-hoc sizes; labels are mono,
-  body is sans, and display text is one weight.
-- Sessions read like the desktop app: a stable project avatar, the title on one
-  line, then project · model · age in a single muted run.
-- Every control that gets tapped is at least 44dp — search, session menus, send,
-  permission buttons, terminal keys.
-- Motion is gated on `ValueAnimator.areAnimatorsEnabled()`: with reduced motion
-  or battery saver on, pulses, shimmer and the terminal cursor hold still.
-- The terminal has a status rail that says connected, connecting, or the engine's
-  error, instead of hiding it in a subtitle.
-- New: open the terminal straight from the sessions header or the chat top bar.
+**Resizing behaves like a desktop terminal.** When the keyboard opens and the
+grid shrinks, the cursor stays visible: rows are trimmed from the bottom while
+there is room, and only the rows the cursor needs are pushed into scrollback.
+The alt screen always trims from the bottom, because it has no history.
 
-## Install
+## Under the hood
 
-1. Download `app-release.apk` (arm64). `app-release-x86_64.apk` is the emulator
-   split.
-2. Install and open. The engine is bundled; tap **Start engine**.
-3. Add a provider key in Settings, then connect. Nothing leaves the phone unless
-   you point the engine at a remote model.
+- `TerminalModel` owns an `ArrayDeque<Array<TerminalCell>>`; `pushHistory` copies
+  the row at its current width and evicts the oldest beyond `HISTORY_LIMIT`.
+- `TerminalRuns.row(model, row)` and `TerminalRuns.historyRow(model, row)` share
+  one run-builder, so a history row is coloured exactly like a live one.
+- `buildView(model, offset, ...)` assembles the visible window from history plus
+  the live grid; it is keyed on `terminalRevision`, `historySize` and `offset`, so
+  repaints stay cheap.
+- Eight new JVM tests: history fills on full-screen scroll, a scroll region does
+  not fill it, `ED 3` empties it, the cap holds under 2,025 rows of output, a
+  history row keeps its colour, shrinking keeps the cursor and pushes the top
+  into history, shrinking trims the bottom when there is room, and the alt screen
+  never fills history on resize.
 
 ## Verification
 
-Nothing in this release was compiled on a user machine. GitHub Actions built the
-APKs, ran the JVM suite and the instrumented suite; `docs/VERIFICATION.md` links
-the runs, the test counts and the artifact hashes. The headline tests:
+- 107 unit tests (99 + 8 new), 0 failures - GitHub Actions.
+- Device matrix: API 34 and API 36, 15 instrumented tests each, 0 failures, 1
+  documented skip (`RealProviderTest` when the free hosted model refuses the
+  runner's IP).
 
-- `TerminalModelTest` — 26 cases covering the parser, grid, alternate screen,
-  colours and replies.
-- `TerminalFlowTest` — opens a real PTY through the engine, writes
-  `ESC[2J ESC[1;1H OC_VT_OK`, and asserts the model's first row on a device.
-- `PtyTest` — the 1.5.0 proof that `forkpty` survives Android's seccomp, kept
-  green so packaging regressions fail loudly.
+Full evidence, including the two defects the physical Android 17 phone caught in
+1.6.0, is in `docs/VERIFICATION.md`.

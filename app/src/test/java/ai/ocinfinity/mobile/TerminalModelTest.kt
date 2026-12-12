@@ -252,4 +252,82 @@ class TerminalModelTest {
         screen.feed("a\r\nb")
         assertEquals("a\nb", screen.bufferText())
     }
+
+    @Test
+    fun `scrolling off the top keeps history`() {
+        val screen = model(4, 2)
+        screen.feed("a\r\nb\r\nc")
+        assertEquals(1, screen.historySize)
+        assertEquals("a", historyText(screen, 0))
+        assertEquals("b", screen.rowText(0))
+        assertEquals("c", screen.rowText(1))
+    }
+
+    @Test
+    fun `a scroll region does not fill history`() {
+        val screen = model(4, 4)
+        screen.feed("\u001b[2;3r")
+        screen.feed("\u001b[3;1H\n\n")
+        assertEquals(0, screen.historySize)
+    }
+
+    @Test
+    fun `erase scrollback empties history`() {
+        val screen = model(4, 2)
+        screen.feed("a\r\nb\r\nc")
+        assertEquals(1, screen.historySize)
+        screen.feed("\u001b[3J")
+        assertEquals(0, screen.historySize)
+    }
+
+    @Test
+    fun `history is capped`() {
+        val screen = model(4, 1)
+        val text = buildString {
+            repeat(TerminalModel.HISTORY_LIMIT + 25) { append("x\r\n") }
+        }
+        screen.feed(text)
+        assertEquals(TerminalModel.HISTORY_LIMIT, screen.historySize)
+    }
+
+    @Test
+    fun `shrinking rows keeps the cursor and pushes the top into history`() {
+        val screen = model(4, 4)
+        screen.feed("a\r\nb\r\nc\r\nd")
+        screen.resize(4, 2)
+        // Cursor is on the last row (3), so the first two rows scroll off.
+        assertEquals(2, screen.historySize)
+        assertEquals("a", historyText(screen, 0))
+        assertEquals("b", historyText(screen, 1))
+        assertEquals("c", screen.rowText(0))
+        assertEquals("d", screen.rowText(1))
+        assertEquals(1, screen.cursorRow)
+    }
+
+    @Test
+    fun `shrinking below the cursor trims the bottom when there is room`() {
+        val screen = model(4, 4)
+        screen.feed("\u001b[1;1Ha\r\nb")
+        screen.resize(4, 2)
+        assertEquals(0, screen.historySize)
+        assertEquals("a", screen.rowText(0))
+        assertEquals("b", screen.rowText(1))
+    }
+
+    @Test
+    fun `the alt screen never fills history on resize`() {
+        val screen = model(4, 4)
+        screen.feed("\u001b[?1049h\u001b[4;1Hx")
+        screen.resize(4, 2)
+        assertEquals(0, screen.historySize)
+    }
+
+    private fun historyText(screen: TerminalModel, row: Int): String {
+        val out = StringBuilder()
+        for (cell in screen.historyRow(row)) {
+            if (cell.continuation) continue
+            out.append(cell.text.ifEmpty { " " })
+        }
+        return out.toString().trimEnd()
+    }
 }

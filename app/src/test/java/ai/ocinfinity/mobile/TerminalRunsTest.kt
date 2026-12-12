@@ -26,4 +26,16 @@ class TerminalRunsTest {
         assertEquals(2, runs[1].fg)
         assertEquals("  ", runs[2].text)
     }
+
+    @Test
+    fun `history rows keep their colour`() {
+        val screen = TerminalModel(4, 1)
+        screen.feed("\u001b[31ma\r\nb")
+        val runs = TerminalRuns.historyRow(screen, 0)
+        assertEquals(2, runs.size)
+        assertEquals("a", runs[0].text)
+        assertEquals(1, runs[0].fg)
+        assertEquals("   ", runs[1].text)
+        assertEquals(-1, runs[1].fg)
+    }
 }

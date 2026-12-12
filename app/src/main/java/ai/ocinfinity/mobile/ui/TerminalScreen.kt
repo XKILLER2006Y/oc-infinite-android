@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -111,6 +112,19 @@ fun TerminalScreen(vm: AppViewModel) {
     var ctrl by remember { mutableStateOf(false) }
     var alt by remember { mutableStateOf(false) }
     var typed by remember { mutableStateOf("") }
+    var scroll by remember { mutableStateOf(0) }
+    var seenHistory by remember { mutableStateOf(model.historySize) }
+
+    // New output must not drag the view while the user is reading the past, so
+    // the offset grows with history; when the user is live it stays at zero.
+    LaunchedEffect(model.historySize) {
+        val history = model.historySize
+        if (scroll > 0 && history > seenHistory) {
+            scroll = (scroll + (history - seenHistory)).coerceAtMost(history)
+        }
+        if (scroll > history) scroll = history
+        seenHistory = history
+    }
 
     LaunchedEffect(ui.terminalOpen, ui.terminalConnected) {
         if (ui.terminalOpen) withFrameNanos { runCatching { focus.requestFocus() } }
@@ -134,6 +148,7 @@ fun TerminalScreen(vm: AppViewModel) {
     fun type(text: String) {
         if (text.isEmpty()) return
         vm.terminalSend(encode(text))
+        scroll = 0
         ctrl = false
         alt = false
     }
@@ -182,6 +197,7 @@ fun TerminalScreen(vm: AppViewModel) {
                         false
                     } else {
                         vm.terminalSend(bytes)
+                        scroll = 0
                         true
                     }
                 }
@@ -252,6 +268,23 @@ fun TerminalScreen(vm: AppViewModel) {
                     .padding(horizontal = 10.dp, vertical = 8.dp)
                     .pointerInput(Unit) {
                         detectTapGestures { runCatching { focus.requestFocus() } }
+                    }
+                    .pointerInput(model.historySize, cell.height) {
+                        var acc = 0f
+                        detectVerticalDragGestures(
+                            onDragStart = { acc = 0f },
+                            onDragEnd = { acc = 0f },
+                        ) { change, dragAmount ->
+                            change.consume()
+                            acc += dragAmount
+                            val step = cell.height.coerceAtLeast(1)
+                            val lines = (acc / step).toInt()
+                            if (lines != 0) {
+                                acc -= lines * step
+                                scroll = (scroll + lines).coerceIn(0, model.historySize)
+                                runCatching { focus.requestFocus() }
+                            }
+                        }
                     },
             ) {
                 val cols = (constraints.maxWidth / cell.width).coerceIn(20, 200)
@@ -267,12 +300,12 @@ fun TerminalScreen(vm: AppViewModel) {
                 } else {
                     val screen = remember(
                         ui.terminalRevision,
-                        model.cols,
-                        model.rows,
+                        model.historySize,
+                        scroll,
                         scheme.onSurface,
                         scheme.surface,
                     ) {
-                        buildScreen(model, scheme.onSurface, scheme.surface)
+                        buildView(model, scroll, scheme.onSurface, scheme.surface)
                     }
                     Text(
                         text = screen,
@@ -282,7 +315,7 @@ fun TerminalScreen(vm: AppViewModel) {
                         overflow = TextOverflow.Clip,
                         maxLines = model.rows,
                     )
-                    if (model.cursorVisible) {
+                    if (model.cursorVisible && scroll == 0) {
                         val motion = rememberMotionEnabled()
                         val cursorAlpha = if (motion) {
                             val blink = rememberInfiniteTransition(label = "cursor")
@@ -319,6 +352,24 @@ fun TerminalScreen(vm: AppViewModel) {
                                     RoundedCornerShape(2.dp),
                                 ),
                         )
+                    }
+                    if (scroll > 0) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(6.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(scheme.primary.copy(alpha = 0.16f))
+                                .border(1.dp, scheme.primary.copy(alpha = 0.5f), RoundedCornerShape(50))
+                                .clickable { scroll = 0 }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                text = "↓ ${scroll}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                color = scheme.primary,
+                            )
+                        }
                     }
                 }
             }
@@ -423,16 +474,27 @@ private fun KeyCap(label: String, active: Boolean = false, onClick: () -> Unit) 
     }
 }
 
-private fun buildScreen(model: TerminalModel, defaultFg: Color, defaultBg: Color): AnnotatedString =
-    buildAnnotatedString {
-        val rows = TerminalRuns.rows(model)
-        for (row in rows.indices) {
-            if (row > 0) append('\n')
-            for (run in rows[row]) {
-                withStyle(spanFor(run, defaultFg, defaultBg)) { append(run.text) }
-            }
+private fun buildView(
+    model: TerminalModel,
+    offset: Int,
+    defaultFg: Color,
+    defaultBg: Color,
+): AnnotatedString = buildAnnotatedString {
+    val history = model.historySize
+    val start = (history - offset).coerceAtLeast(0)
+    val end = (start + model.rows).coerceAtMost(history + model.rows)
+    for (line in start until end) {
+        if (line > start) append('\n')
+        val runs = if (line < history) {
+            TerminalRuns.historyRow(model, line)
+        } else {
+            TerminalRuns.row(model, line - history)
+        }
+        for (run in runs) {
+            withStyle(spanFor(run, defaultFg, defaultBg)) { append(run.text) }
         }
     }
+}
 
 private fun spanFor(run: TerminalRuns.Run, defaultFg: Color, defaultBg: Color): SpanStyle {
     var fg = colorOf(run.fg, defaultFg)

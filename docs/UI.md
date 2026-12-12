@@ -58,4 +58,10 @@ across sessions and reinstalls.
 - The terminal states its own health: a status rail above the grid reads
   connected (with the working directory), connecting, or the engine's error, and
   the cursor only blinks when motion is welcome.
+- The terminal remembers: 2,000 rows of scrollback with their colours. Drag
+  vertically to travel into history, a `↓ N` pill shows the distance, and one tap
+  or a keystroke returns to live output. The cursor is hidden while reading the
+  past, because it belongs to the present. Shrinking the screen (keyboard open)
+  keeps the cursor visible and moves the lines it displaces into scrollback, the
+  way a desktop terminal does.
 - Errors stay inline (banner above the transcript), never a toast for something that changes the screen.
