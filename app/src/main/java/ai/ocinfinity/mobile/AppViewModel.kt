@@ -1365,6 +1365,61 @@ class AppViewModel @JvmOverloads constructor(
             .put("autoResumeGoal", false),
     )
 
+    /**
+     * The connection doctor: checks the exit address and rebuilds the route only
+     * when nothing answers. On Auto it runs the ordered search; on a route the
+     * person picked by name it reconnects that one, so a working URnetwork login
+     * is not swapped for WARP because the Wi-Fi blinked.
+     */
+    fun infiniteFixConnection() {
+        if (ui.infiniteBusy) return
+        ui = ui.copy(infiniteBusy = true)
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val result = withContext(Dispatchers.IO) { InfiniteDaemon.fix(app) }
+            val state = withContext(Dispatchers.IO) { InfiniteDaemon.state(app) }
+            val message = result.optString("message").takeIf { it.isNotBlank() }
+            ui = ui.copy(
+                infinite = state,
+                infiniteBusy = false,
+                toast = when {
+                    result.optBoolean("ok") -> message ?: "The route answers"
+                    else -> message ?: "Nothing answered; the route was left as it was"
+                },
+            )
+        }
+    }
+
+    /**
+     * Downloads a proxy list and adds it to the one saved, the desktop's Advanced
+     * tab does the same. The download happens in the daemon, which caps the body
+     * and refuses anything that is not a web URL.
+     */
+    fun infiniteFetchList(url: String) {
+        val address = url.trim()
+        if (address.isEmpty() || ui.infiniteBusy) return
+        ui = ui.copy(infiniteBusy = true)
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val result = withContext(Dispatchers.IO) { InfiniteDaemon.fetchList(app, address) }
+            val fetched = result.optString("text")
+            if (!result.optBoolean("ok") || fetched.isBlank()) {
+                ui = ui.copy(
+                    infiniteBusy = false,
+                    toast = result.optString("message").takeIf { it.isNotBlank() }
+                        ?: "That URL did not return a plain-text list",
+                )
+                return@launch
+            }
+            val existing = ui.infinite.custom.trim()
+            val merged = listOf(existing, fetched.trim()).filter { it.isNotEmpty() }.joinToString("\n")
+            ui = ui.copy(infiniteBusy = false)
+            val lines = fetched.lineSequence().count { it.isNotBlank() }
+            toast("Added $lines ${if (lines == 1) "line" else "lines"} from that URL; saving.")
+            setInfiniteProxies(merged)
+        }
+    }
+
     fun reconnect() {
         startStream()
         measureLatency()

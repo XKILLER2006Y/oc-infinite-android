@@ -5,6 +5,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.InetSocketAddress
@@ -48,6 +49,15 @@ object InfiniteDaemon {
             .connectTimeout(2, TimeUnit.SECONDS)
             .readTimeout(0, TimeUnit.MILLISECONDS)
             .callTimeout(0, TimeUnit.MILLISECONDS)
+            .build()
+    }
+
+    /** A list download: the daemon allows 10 s and caps the body at 2 MB. */
+    private val listClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(3, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .callTimeout(25, TimeUnit.SECONDS)
             .build()
     }
 
@@ -272,10 +282,10 @@ object InfiniteDaemon {
 
     /** `POST /mode`: AUTO, WARP, PSIPHON, LANTERN, TOR, PROXY, SOCKS or NONE. */
     fun setMode(context: Context, mode: String): JSONObject =
-        post(context, "/mode", JSONObject().put("mode", mode), long = true)
+        post(context, "/mode", JSONObject().put("mode", mode), longClient)
 
     /** `POST /new-ip`: rotates the route in use and tests the new address. */
-    fun newIp(context: Context): JSONObject = post(context, "/new-ip", JSONObject(), long = true)
+    fun newIp(context: Context): JSONObject = post(context, "/new-ip", JSONObject(), longClient)
 
     /**
      * `POST /recover`: hand the watcher a chat that stopped on the free limit.
@@ -284,22 +294,37 @@ object InfiniteDaemon {
      * continue message.
      */
     fun recover(context: Context, sessionID: String): Boolean =
-        post(context, "/recover", JSONObject().put("sessionID", sessionID), long = false)
+        post(context, "/recover", JSONObject().put("sessionID", sessionID), shortClient)
             .optBoolean("accepted")
+
+    /**
+     * `POST /fix`: the connection doctor. It checks the exit address and only
+     * rebuilds the route when nothing answers, so a working tunnel is not
+     * given a new address for no reason.
+     */
+    fun fix(context: Context): JSONObject = post(context, "/fix", JSONObject(), longClient)
+
+    /** `POST /fetch-list`: download a proxy list from a URL the person pasted. */
+    fun fetchList(context: Context, url: String): JSONObject =
+        post(context, "/fetch-list", JSONObject().put("url", url), listClient)
 
     /** `POST /options`: merge the given keys into the saved options. */
     fun setOptions(context: Context, patch: JSONObject): JSONObject =
-        post(context, "/options", patch, long = false)
+        post(context, "/options", patch, shortClient)
 
     /** `POST /stop`: cancels a rotation or a switch in flight. */
-    fun stopAction(context: Context): JSONObject = post(context, "/stop", JSONObject(), long = false)
+    fun stopAction(context: Context): JSONObject = post(context, "/stop", JSONObject(), shortClient)
 
     /** `POST /clear-burned`: forgets the addresses already handed out. */
     fun clearBurned(context: Context): JSONObject =
-        post(context, "/clear-burned", JSONObject(), long = false)
+        post(context, "/clear-burned", JSONObject(), shortClient)
 
-    private fun post(context: Context, path: String, body: JSONObject, long: Boolean): JSONObject {
-        val client = if (long) longClient else shortClient
+    private fun post(
+        context: Context,
+        path: String,
+        body: JSONObject,
+        client: OkHttpClient = shortClient,
+    ): JSONObject {
         val request = request(context, path)
             .post(body.toString().toRequestBody(JSON))
             .build()
@@ -335,6 +360,14 @@ data class TokenTotals(
     val ipCount: Int = 0,
 )
 
+/** One line of the daemon's change history: what was asked, and what answered. */
+data class RouteChange(
+    val at: Long = 0L,
+    val mode: String = "NONE",
+    val ok: Boolean = false,
+    val ip: String? = null,
+)
+
 data class InfiniteState(
     val available: Boolean = false,
     val running: Boolean = false,
@@ -360,6 +393,7 @@ data class InfiniteState(
     val warpReady: Boolean = false,
     val busy: Boolean = false,
     val tokens: TokenTotals = TokenTotals(),
+    val history: List<RouteChange> = emptyList(),
     val detail: String? = null,
 ) {
     companion object {
@@ -400,8 +434,22 @@ data class InfiniteState(
                     ipTokens = counts(tokens?.optJSONObject("ipTokens")),
                     ipCount = tokens?.optInt("ipCount") ?: 0,
                 ),
+                history = changes(body.optJSONArray("history")),
                 detail = null,
             )
+        }
+
+        private fun changes(array: JSONArray?): List<RouteChange> {
+            if (array == null) return emptyList()
+            return (0 until array.length()).mapNotNull { index ->
+                val entry = array.optJSONObject(index) ?: return@mapNotNull null
+                RouteChange(
+                    at = entry.optLong("at", 0L),
+                    mode = entry.optString("mode").ifBlank { "NONE" },
+                    ok = entry.optBoolean("ok"),
+                    ip = entry.optString("ip").takeIf { it.isNotBlank() },
+                )
+            }
         }
 
         private fun counts(json: JSONObject?): TokenStats = TokenStats(

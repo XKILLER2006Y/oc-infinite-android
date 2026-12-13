@@ -79,6 +79,31 @@ class InfiniteStateTest {
     }
 
     @Test
+    fun `the change history is read newest first with its address`() {
+        val route = state(
+            """
+            {"mode":"WARP","auto":true,
+             "history":[{"at":1700000000000,"mode":"PROXY","ok":true,"ip":"203.0.113.9"},
+                        {"at":1699999990000,"mode":"AUTO","ok":false,"ip":""}]}
+            """.trimIndent(),
+        )
+
+        assertEquals(2, route.history.size)
+        assertEquals("PROXY", route.history[0].mode)
+        assertTrue(route.history[0].ok)
+        assertEquals("203.0.113.9", route.history[0].ip)
+        assertEquals(1_700_000_000_000L, route.history[0].at)
+        assertFalse(route.history[1].ok)
+        assertNull(route.history[1].ip, "an empty address must not become a blank one")
+        assertEquals("AUTO", route.history[1].mode)
+    }
+
+    @Test
+    fun `a daemon without history leaves an empty list`() {
+        assertEquals(0, state("""{"mode":"NONE"}""").history.size)
+    }
+
+    @Test
     fun `a bare boolean warp answer still counts as ready`() {
         assertTrue(state("""{"warp":true}""").warpReady)
         assertFalse(state("""{"warp":{"ok":false}}""").warpReady)

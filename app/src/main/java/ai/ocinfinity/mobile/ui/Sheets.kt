@@ -298,6 +298,23 @@ fun InfiniteSheet(vm: AppViewModel) {
                 )
             }
 
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = { vm.infiniteFixConnection() },
+                shape = RoundedCornerShape(14.dp),
+                enabled = !ui.infiniteBusy,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Fix connection")
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Checks the exit address and rebuilds the route only when nothing answers: Auto when Auto is on, otherwise the route you picked.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                lineHeight = 16.sp,
+            )
+
             Spacer(Modifier.height(12.dp))
             SwitchRow(
                 title = "Auto-rotate on a spent route",
@@ -372,6 +389,9 @@ fun InfiniteSheet(vm: AppViewModel) {
                     mono = true,
                 ) { vm.setInfiniteProxies(it) }
 
+                Spacer(Modifier.height(8.dp))
+                DownloadField(enabled = !ui.infiniteBusy) { vm.infiniteFetchList(it) }
+
                 Spacer(Modifier.height(10.dp))
                 OptionField(
                     label = "SOCKS5 servers",
@@ -424,6 +444,51 @@ fun InfiniteSheet(vm: AppViewModel) {
                     enabled = !ui.infiniteBusy,
                 ) {
                     Text(if (route.burned == 1) "Forget 1 used address" else "Forget ${route.burned} used addresses")
+                }
+
+                Spacer(Modifier.height(12.dp))
+                SectionLabel("recent changes")
+                if (route.history.isEmpty()) {
+                    Text(
+                        text = "Nothing yet. Every switch, New IP and Fix connection is kept here, newest first, ten at most.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        lineHeight = 18.sp,
+                    )
+                } else {
+                    route.history.forEach { change ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = Fmt.clock(change.at),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.width(46.dp),
+                            )
+                            Text(
+                                text = modeLabel(change.mode),
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.width(78.dp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = when {
+                                    !change.ok -> "failed"
+                                    change.ip != null -> change.ip
+                                    else -> "ok"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (change.ok) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.error
+                                },
+                                fontFamily = if (change.ok && change.ip != null) FontFamily.Monospace else FontFamily.Default,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
 
                 Spacer(Modifier.height(12.dp))
@@ -569,6 +634,49 @@ private fun OptionField(
                 .padding(top = 6.dp)
                 .onFocusChanged { state -> if (!state.isFocused && draft != saved) onSave(draft) },
         )
+    }
+}
+
+/** The desktop's Advanced tab downloads a list from a URL; so does this. */
+@Composable
+private fun DownloadField(enabled: Boolean, onFetch: (String) -> Unit) {
+    var url by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxWidth()) {
+        Text("Download a list", style = MaterialTheme.typography.titleSmall)
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = "A plain-text list of proxies at a web address. What arrives is added to the box above and saved with it.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            lineHeight = 16.sp,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = url,
+                onValueChange = { url = it },
+                placeholder = { Text("https://example.com/proxies.txt", fontSize = 13.sp) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        if (url.isNotBlank() && enabled) onFetch(url)
+                    },
+                ),
+                textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(top = 6.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            OutlinedButton(
+                onClick = { onFetch(url) },
+                shape = RoundedCornerShape(14.dp),
+                enabled = enabled && url.isNotBlank(),
+            ) {
+                Text("Add")
+            }
+        }
     }
 }
 

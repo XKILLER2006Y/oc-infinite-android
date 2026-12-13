@@ -16,9 +16,10 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use infinite_core::engine::{
-    self, StatusEvent, auto_connect, cancel_rotation, clear_burned, cut_to_none, force_unlock,
-    get_mode, get_options, known_ip, lock_holder, new_ip, prepare_mode, proxy_env, set_auto_route,
-    set_options, set_sidecar, shutdown_children, switch_mode, unlock_epoch, lock,
+    self, StatusEvent, auto_connect, cancel_rotation, check_ip, clear_burned, cut_to_none,
+    fetch_list, force_unlock, get_mode, get_options, known_ip, lock_holder, new_ip, prepare_mode,
+    proxy_env, set_auto_route, set_options, set_sidecar, shutdown_children, switch_mode,
+    unlock_epoch, lock,
 };
 use infinite_core::host::{self, HostPaths};
 use infinite_core::watch;
@@ -286,6 +287,47 @@ fn port_open(port: u16) -> bool {
     addrs.any(|a| TcpStream::connect_timeout(&a, Duration::from_millis(400)).is_ok())
 }
 
+// ---------------- recent changes ----------------
+
+/// The desktop keeps its last ten connection changes in the renderer's storage.
+/// On a phone that storage lives in the app, which Android can kill between a
+/// rotation and the next launch, so the daemon — the only party that performs a
+/// change — keeps them and the panel reads them back.
+const HISTORY_MAX: usize = 10;
+
+fn history_file() -> PathBuf {
+    host::state_dir().join("history.json")
+}
+
+fn read_history() -> Value {
+    std::fs::read_to_string(history_file())
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .filter(Value::is_array)
+        .unwrap_or_else(|| json!([]))
+}
+
+fn remember_change(mode: &str, ok: bool, ip: Option<&str>) {
+    let mut list = read_history().as_array().cloned().unwrap_or_default();
+    list.insert(
+        0,
+        json!({
+            "at": now_ms(),
+            "mode": mode,
+            "ok": ok,
+            "ip": ip.unwrap_or(""),
+        }),
+    );
+    list.truncate(HISTORY_MAX);
+    let path = history_file();
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Ok(text) = serde_json::to_string(&Value::Array(list)) {
+        let _ = std::fs::write(path, text);
+    }
+}
+
 fn state_json(ctx: &Ctx) -> Value {
     let mode = get_mode().unwrap_or(json!("NONE"));
     let opts = get_options().unwrap_or_else(|_| json!({}));
@@ -337,6 +379,7 @@ fn state_json(ctx: &Ctx) -> Value {
         "engine": engine_reachable(ctx.engine_port),
         "warp": infinite_core::warp_direct::available().unwrap_or_else(|_| json!({ "ok": false })),
         "gate": ctx.gate,
+        "history": read_history(),
         "tokens": {
             "allTime": counts(
                 t.all_time.input,
@@ -432,7 +475,11 @@ fn dispatch(mut req: tiny_http::Request, ctx: &Ctx) {
             });
             let _ = unlock_epoch(epoch);
             match result {
-                Ok(Ok(v)) => send(req, 200, v),
+                Ok(Ok(v)) => {
+                    let ok = v["ok"].as_bool() == Some(true);
+                    remember_change(&mode, ok, v["ip"].as_str());
+                    send(req, 200, v)
+                }
                 Ok(Err(e)) => send(req, 200, json!({ "ok": false, "message": e })),
                 Err(_) => send(req, 200, json!({ "ok": false, "message": "the switch took too long and was released" })),
             }
@@ -448,7 +495,12 @@ fn dispatch(mut req: tiny_http::Request, ctx: &Ctx) {
             });
             let _ = unlock_epoch(epoch);
             match result {
-                Ok(Ok(v)) => send(req, 200, v),
+                Ok(Ok(v)) => {
+                    let ok = v["ok"].as_bool() == Some(true);
+                    let mode = get_mode().unwrap_or(json!("NONE"));
+                    remember_change(mode.as_str().unwrap_or("NONE"), ok, v["ip"].as_str());
+                    send(req, 200, v)
+                }
                 Ok(Err(e)) => send(req, 200, json!({ "ok": false, "message": e })),
                 Err(_) => send(req, 200, json!({ "ok": false, "message": "the IP change took too long and was released" })),
             }
@@ -500,6 +552,81 @@ fn dispatch(mut req: tiny_http::Request, ctx: &Ctx) {
                 Ok(v) => send(req, 200, v),
                 Err(e) => send(req, 200, json!({ "ok": false, "message": e })),
             }
+        }
+        ("POST", "/fix") => {
+            // The connection doctor. `check_ip` restarts only a tunnel that is
+            // gone (Tor, Psiphon, Lantern, URnetwork) and answers with the exit
+            // address, so a connection that works is left exactly as it is.
+            let probe = watch::runtime()
+                .block_on(check_ip())
+                .unwrap_or_else(|e| json!({ "ok": false, "message": e }));
+            if probe["ok"].as_bool() == Some(true) {
+                let mode = get_mode().unwrap_or(json!("NONE"));
+                let ip = probe["ip"].clone();
+                remember_change(mode.as_str().unwrap_or("NONE"), true, ip.as_str());
+                return send(
+                    req,
+                    200,
+                    json!({ "ok": true, "mode": mode, "ip": ip, "message": "The route answers." }),
+                );
+            }
+            // The repair runs one action at a time, like every other network
+            // action, and the answer names what holds the lock.
+            let Some(epoch) = lock(Some("fixing the connection".into()), None)
+                .ok()
+                .and_then(|v| v.as_f64())
+            else {
+                let holder = lock_holder(None).unwrap_or(json!("an action"));
+                return send(req, 200, blocked(&format!("another action is still running: {holder}")));
+            };
+            let current = get_mode().unwrap_or(json!("NONE"));
+            let current = current.as_str().unwrap_or("NONE").to_string();
+            // Auto stays Auto; a route picked by name is put back as it was. The
+            // desktop's dialog always runs Auto, but a phone that lost Wi-Fi for
+            // a minute should not silently swap a working URnetwork login for
+            // WARP, so the picked route is what gets reconnected.
+            let auto = get_options()
+                .map(|o| o["autoRoute"].as_bool() == Some(true))
+                .unwrap_or(false);
+            let budget = action_budget("rotateForever");
+            let result = watch::runtime().block_on(async {
+                tokio::time::timeout(budget, async {
+                    if auto {
+                        auto_connect().await
+                    } else {
+                        switch_mode(current.clone()).await
+                    }
+                })
+                .await
+            });
+            let _ = unlock_epoch(epoch);
+            match result {
+                Ok(Ok(v)) => {
+                    let ok = v["ok"].as_bool() == Some(true);
+                    let mode = get_mode().unwrap_or(json!("NONE"));
+                    let mode = mode.as_str().unwrap_or("NONE").to_string();
+                    remember_change(&mode, ok, v["ip"].as_str());
+                    let mut out = v;
+                    out["mode"] = json!(mode);
+                    send(req, 200, out)
+                }
+                Ok(Err(e)) => send(req, 200, json!({ "ok": false, "message": e })),
+                Err(_) => send(req, 200, json!({ "ok": false, "message": "the repair took too long and was released" })),
+            }
+        }
+        ("POST", "/fetch-list") => {
+            // The desktop's Advanced tab downloads a proxy list from a URL. The
+            // phone can do the same; the list itself stays in the proxy box so
+            // the person sees what arrived before it is saved.
+            let body = read_body(&mut req);
+            let url = body["url"].as_str().unwrap_or("").trim().to_string();
+            if url.is_empty() {
+                return send(req, 400, json!({ "ok": false, "message": "url is required" }));
+            }
+            let result = watch::runtime()
+                .block_on(fetch_list(url))
+                .unwrap_or_else(|e| json!({ "ok": false, "text": "", "message": e }));
+            send(req, 200, result)
         }
         ("POST", "/stop") => {
             cancel_rotation();
@@ -807,7 +934,7 @@ mod tests {
     /// Every key `InfiniteState.fromJson` reads. The Kotlin panel shows what it
     /// finds here, so a key this daemon stops sending is a control that silently
     /// falls back to a default on the phone (a saved proxy list that looks empty).
-    const STATE_KEYS: [&str; 19] = [
+    const STATE_KEYS: [&str; 20] = [
         "mode",
         "ip",
         "auto",
@@ -827,6 +954,7 @@ mod tests {
         "recovering",
         "engine",
         "note",
+        "history",
     ];
 
     #[test]
@@ -893,6 +1021,54 @@ mod tests {
         );
         let saved = get_options().expect("options");
         assert_eq!(saved["burned"], json!(0), "the used set was not emptied");
+    }
+
+    #[test]
+    fn a_connection_change_is_kept_newest_first_and_capped() {
+        let _ = test_home();
+        // Start from a known file: another test in this binary could have
+        // written one, and the cap is what this checks.
+        let _ = std::fs::remove_file(history_file());
+        for index in 0..12 {
+            remember_change(if index % 2 == 0 { "WARP" } else { "PROXY" }, true, Some("203.0.113.1"));
+        }
+
+        let kept = read_history();
+        let list = kept.as_array().expect("an array");
+        assert_eq!(list.len(), HISTORY_MAX, "the history is not capped: {}", list.len());
+        assert_eq!(list[0]["mode"], json!("PROXY"), "the newest change is not first");
+        assert_eq!(list[0]["ip"], json!("203.0.113.1"));
+        assert_eq!(list[0]["ok"], json!(true));
+        assert!(list[0]["at"].as_u64().unwrap_or(0) > 0, "the change has no time");
+
+        let ctx = Ctx {
+            token: String::new(),
+            engine_port: 1,
+            gate: "http://127.0.0.1:18120".into(),
+            gate_port: 18120,
+            started: now_ms(),
+        };
+        let state = state_json(&ctx);
+        assert_eq!(
+            state["history"].as_array().map(Vec::len),
+            Some(HISTORY_MAX),
+            "/state does not carry the history: {}",
+            state["history"]
+        );
+    }
+
+    #[test]
+    fn a_list_is_only_downloaded_from_a_web_url() {
+        let _ = test_home();
+        let answer = watch::runtime()
+            .block_on(fetch_list("file:///etc/passwd".into()))
+            .expect("a refusal is not an error");
+        assert_eq!(
+            answer["ok"].as_bool(),
+            Some(false),
+            "a file URL was not refused: {answer}"
+        );
+        assert_eq!(answer["text"], json!(""), "a refused list still carried text");
     }
 
     #[test]
