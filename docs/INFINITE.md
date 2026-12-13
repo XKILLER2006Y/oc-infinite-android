@@ -55,6 +55,8 @@ and kept in `Prefs.infiniteToken`.
 | POST | `/recover` | `{"sessionID":"..."}` - hand a chat that stopped on the free limit to the watcher |
 | POST | `/options` | merge keys into `infinite.json` (`auto`, `fast`, `attempts`, `country`, `custom`, `socks`, `rotateUrl`, `warpEngine`, `warpStable`, `rotateForever`, `autoResumeGoal`) |
 | POST | `/clear-burned` | forget the addresses a rotation already used |
+| POST | `/fix` | the doctor: check the exit address, rebuild the route only when nothing answers |
+| POST | `/fetch-list` | `{"url":"https://..."}` - download a plain-text proxy list |
 | POST | `/stop` | cancel a rotation or a switch in flight |
 | POST | `/shutdown` | stop children and exit |
 
@@ -73,6 +75,19 @@ and Windscribe drive a separate tunnel program that the desktop installer ships;
 an APK cannot exec a binary it does not carry, so the panel names them instead
 of offering a choice that would fail after a wait. WARP is the route Auto finds
 on a phone: `AUTO_ORDER` tries WARP first.
+
+### The doctor and the change history
+
+`POST /fix` is the desktop's doctor: it checks the exit address, and a route that
+answers keeps its tunnel. When nothing answers it takes the rotation lock and
+repairs — Auto when `autoRoute` is set, otherwise the route picked by name, so a
+working URnetwork login is not swapped for WARP because the Wi-Fi blinked.
+
+Every switch, New IP and repair appends to
+`$HOME/.local/state/opencode-infinite/history.json` (ten at most, newest first)
+and `/state` carries the list. The daemon keeps it rather than the app because
+Android can kill the app between a rotation and the next launch, and the daemon
+is the party that performs the change.
 
 ## The curl shim
 

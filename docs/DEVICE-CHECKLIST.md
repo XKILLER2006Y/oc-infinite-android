@@ -38,6 +38,9 @@ Results for 1.7.1 on a OnePlus 11R:
 | URnetwork | Pick URnetwork: a free account is created on first use and an exit IP appears. If the API refuses, the panel says so instead of hanging |
 | Options round-trip | After setting exit country, fast mode, an address count and a change-IP URL, close and reopen the panel. Every field shows what was saved. Then **Forget used addresses** and confirm the count goes to zero |
 | Auto-rotate off | Turn **Auto-rotate on a spent route** off, force a free-limit answer: the chat stays on the limit and no rotation starts. Turn it on, force another limit: it recovers. This is the switch 1.8.1 wired to the wrong option |
+| Fix connection | With a route connected, tap **Fix connection**: the exit address must stay the same. Then turn Wi-Fi off (the tunnel drops), tap it again: the route comes back on its own and the new address is reported |
+| Download a list | **More options** -> Proxy list -> paste a plain-text list URL and tap **Add**: the lines appear in the box, then **Save**. A `file://` URL must be refused with a message |
+| Change history | Switch routes twice and tap **New IP**, then force-stop the app and reopen Infinite: the same entries are still listed, newest first, ten at most |
 | Background | Send a long prompt, lock the screen for five minutes. Notification arrives; tapping opens that session. Engine still answers afterwards |
 | Battery | Engine idle, screen off, one hour. Record the percentage drop; expect low single digits with the exemption granted |
 | Storage | Browse a 200 MB folder, run a long session, then check app storage growth is bounded and `engine.log` is at most 2 MB |
