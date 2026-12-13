@@ -1,11 +1,91 @@
 # Verification
 
-<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 48968513205 48968811816 48969095898 48969496405 48969824048 48970719041 48970719202 48972736585 48973065051 48974242442 48974242470 48974399068 48974398956 48975325285 48975325338 48980472940 48980472934 48988004846 48988304337 48989104294 48990814552 48990814579 48990814590 48992078637 48992090700 48992090728 48996412020 48996825147 48997255931 48997828043 48997828072 48998140220 48998140251 49091658270 49092206541 49092757118 49093694120 49093697934 -->
+<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 48968513205 48968811816 48969095898 48969496405 48969824048 48970719041 48970719202 48972736585 48973065051 48974242442 48974242470 48974399068 48974398956 48975325285 48975325338 48980472940 48980472934 48988004846 48988304337 48989104294 48990814552 48990814579 48990814590 48992078637 48992090700 48992090728 48996412020 48996825147 48997255931 48997828043 48997828072 48998140220 48998140251 49091658270 49092206541 49092757118 49093694120 49093697934 49095566862 49096272382 49096805985 49097585140 49097587789 -->
 
 Every claim on this page names a run. `.github/scripts/check-evidence.sh` reads
 the marker above and asks GitHub for each run's conclusion, so a note cannot cite
 a run that failed or never happened. Historical failures stay in prose, where
 they belong: a red run and the fix it forced are part of the record.
+
+## 1.8.3 - the doctor, the change history and a list from a URL
+
+1.8.2 made the panel tell the truth about what it could run. 1.8.3 adds the three
+desktop controls that a phone can genuinely use and would otherwise miss, and
+leaves out the ones that need a keyboard or a second program.
+
+`POST /fix` is the desktop's doctor: `check_ip` runs first and answers with the
+exit address, restarting only a tunnel that is gone, so a route that works is
+never given a new address for no reason. When nothing answers the repair takes
+the rotation lock and follows the person's choice - Auto when `autoRoute` is set,
+otherwise the route picked by name, so a working URnetwork login is not swapped
+for WARP because the Wi-Fi blinked.
+
+The change history lives in the daemon, not the app: Android can kill the app
+between a rotation and the next launch, and the daemon is the party that performs
+the change. `$HOME/.local/state/opencode-infinite/history.json`, ten at most,
+newest first, `{at, mode, ok, ip}`; `/state` carries it.
+
+`POST /fetch-list` hands a pasted URL to the engine's `fetch_list`, which accepts
+only `http`/`https`, caps the body at 2 MB and gives up after 10 s. The app
+appends what arrives to the proxy box, shows it, and saves it with the box.
+
+The daemon's host tests grew from four to six: the ring that keeps the newest ten
+changes and `/state` carrying them, and `fetch_list` refusing a `file://` URL.
+The JVM test reads the history back through `InfiniteState.fromJson`.
+
+| Run | Commit / tag | Result |
+|---|---|---|
+| [49095566862](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49095566862) | `ac579ac` | success - host tests **6 passed**, including the history ring and the URL refusal, and both ABI daemon builds |
+| [49096272382](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49096272382) | `76dcd50` | success - 167 unit tests and both APKs after the test fix below |
+| [49096805985](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49096805985) | `infinite-v0.1.3` | success - host tests, both ABI builds, published the route engine assets |
+| [49097585140](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49097585140) | `4a57964` | success - unit tests and both APKs on the commit the tag points at, `infinite-v0.1.3` pinned |
+| [49097587789](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49097587789) | `app-v1.8.3` | success - the tag build published both APKs, `CN=OC Infinite`, `route engine <- infinite-v0.1.3` for both ABIs |
+
+One red run is part of the record.
+[49095559069](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49095559069)
+failed on the commit before the fix: the new JVM test called
+`assertNull(route.history[1].ip, "message")`, but JUnit 4 takes
+`(message, object)`, so the message was asserted as the value. The production
+code was correct - the daemon and its host tests were green in the same commit.
+`76dcd50` swaps the arguments, and 167 tests pass at 49096272382.
+
+### Artifacts
+
+Route engine `infinite-v0.1.3`, published by run
+[49096805985](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49096805985):
+
+| Asset | Bytes | SHA-256 |
+|---|---|---|
+| `oc-infinite-android-aarch64.tar.gz` | 8,303,605 | `02bbd500b004f4f2b1ba71f398d8fbbe81d6494ecdc3c250096f0780f530b407` |
+| `oc-infinite-android-x86_64.tar.gz` | 9,067,385 | `e4bb868279a878050a0fa7fb4170df6fee91fcd6a6c78902cfd550d62c1366c4` |
+
+`app-v1.8.3`, published by run
+[49097587789](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49097587789):
+
+| Asset | Bytes | SHA-256 |
+|---|---|---|
+| `app-release.apk` (arm64-v8a) | 98,046,164 | `e443505e0ca8fc72d260e1d2af6ed3213cf6df2c841536b7dfe5c22f62b932d0` |
+| `app-release-x86_64.apk` | 98,255,584 | `df350084a29caa2c60c782fbb816d9a1cd197985ee4951205c1e3b99e9cc5f72` |
+
+Both daemons inside the APKs are byte-identical to the published
+`infinite-v0.1.3` tarballs:
+
+| Member | Bytes | SHA-256 |
+|---|---|---|
+| `lib/arm64-v8a/liboc_infinite_exec.so` | 9,626,744 | `14398ef8541e141602538edc37af2c83d1f81ad996265a426757ec149d1292c0` |
+| `lib/x86_64/liboc_infinite_exec.so` | 10,760,768 | `063ae23b756b5f75fe93c910b8c8d5f7573778d6dd6890de6b17eb279ce56b01` |
+
+`releases/latest` reports `app-v1.8.3`. Package `1.8.3`, versionCode 13; the
+certificate is still `CN=OC Infinite` (SHA-256
+`3aa6e85928f43d51c154c60a34ac07d3995abe3e2c5095e2be286f1745f856e8`), so it
+installs over 1.8.2 without an uninstall.
+
+### Not yet on hardware
+
+The OnePlus 11R is still detached. The emulator matrix (167 unit tests), the JVM
+tests and the six daemon host tests are green, but **Fix connection** against a
+real dropped tunnel, a real list download and the history surviving a process
+kill have not been run on a phone. `docs/DEVICE-CHECKLIST.md` carries the rows.
 
 ## 1.8.2 - the panel, and the switch that was wired to the wrong option
 

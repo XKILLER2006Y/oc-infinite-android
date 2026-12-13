@@ -50,16 +50,18 @@ a terminal defect. If a real swipe-IME commit ever reproduces it, the terminal
 input path deserves a stress test; the evidence for that would be a failing
 `PtyTest`-style test, not a screenshot.
 
-## 1.8.0, 1.8.1 and 1.8.2 are not in this pass
+## 1.8.0 through 1.8.3 are not in this pass
 
 1.8.0 adds the route engine (WARP, the proxy gate, IP rotation, free-limit
-recovery), 1.8.1 adds the recovery path for a limit the app missed, and 1.8.2
+recovery), 1.8.1 adds the recovery path for a limit the app missed, 1.8.2
 exposes the desktop's controls and moves Auto-rotate onto the switch that arms
-recovery. None of that existed when the phone was last attached, so this page
-does not cover it and no row above should be read as covering it. The first
-things to run when the phone is back are the checklist rows **Route
-rotation**, **Limit after a freeze**, **Auto-rotate off**, **Proxy and SOCKS5**
-and **URnetwork**; until they are recorded here, those releases are emulator-
+recovery, and 1.8.3 adds the connection doctor, the change history and a proxy
+list downloaded from a URL. None of that existed when the phone was last
+attached, so this page does not cover it and no row above should be read as
+covering it. The first things to run when the phone is back are the checklist
+rows **Route rotation**, **Limit after a freeze**, **Auto-rotate off**,
+**Proxy and SOCKS5**, **URnetwork**, **Fix connection**, **Download a list** and
+**Change history**; until they are recorded here, those releases are emulator-
 and host-tested only.
 
 ## What this does and does not claim
