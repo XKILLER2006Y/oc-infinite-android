@@ -63,7 +63,7 @@ unchanged and no uninstall is needed.
 
 ## Not hardware-verified
 
-The OnePlus 11R is still detached. The emulator matrix (167 unit tests), the JVM
+The OnePlus 11R is still detached. The emulator matrix (166 unit tests), the JVM
 tests and the six daemon host tests are green, but **Fix connection** against a
 real dropped Wi-Fi, a real list download and the history across a process kill
 have not been run on a phone. `docs/DEVICE-CHECKLIST.md` carries the rows.

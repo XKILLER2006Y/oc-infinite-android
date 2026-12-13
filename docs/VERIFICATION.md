@@ -36,7 +36,7 @@ The JVM test reads the history back through `InfiniteState.fromJson`.
 | Run | Commit / tag | Result |
 |---|---|---|
 | [49095566862](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49095566862) | `ac579ac` | success - host tests **6 passed**, including the history ring and the URL refusal, and both ABI daemon builds |
-| [49096272382](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49096272382) | `76dcd50` | success - 167 unit tests and both APKs after the test fix below |
+| [49096272382](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49096272382) | `76dcd50` | success - 166 unit tests and both APKs after the test fix below |
 | [49096805985](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49096805985) | `infinite-v0.1.3` | success - host tests, both ABI builds, published the route engine assets |
 | [49097585140](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49097585140) | `4a57964` | success - unit tests and both APKs on the commit the tag points at, `infinite-v0.1.3` pinned |
 | [49097587789](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49097587789) | `app-v1.8.3` | success - the tag build published both APKs, `CN=OC Infinite`, `route engine <- infinite-v0.1.3` for both ABIs |
@@ -47,7 +47,7 @@ failed on the commit before the fix: the new JVM test called
 `assertNull(route.history[1].ip, "message")`, but JUnit 4 takes
 `(message, object)`, so the message was asserted as the value. The production
 code was correct - the daemon and its host tests were green in the same commit.
-`76dcd50` swaps the arguments, and 167 tests pass at 49096272382.
+`76dcd50` swaps the arguments, and 166 tests pass at 49096272382.
 
 ### Artifacts
 
@@ -82,7 +82,7 @@ installs over 1.8.2 without an uninstall.
 
 ### Not yet on hardware
 
-The OnePlus 11R is still detached. The emulator matrix (167 unit tests), the JVM
+The OnePlus 11R is still detached. The emulator matrix (166 unit tests), the JVM
 tests and the six daemon host tests are green, but **Fix connection** against a
 real dropped tunnel, a real list download and the history surviving a process
 kill have not been run on a phone. `docs/DEVICE-CHECKLIST.md` carries the rows.
