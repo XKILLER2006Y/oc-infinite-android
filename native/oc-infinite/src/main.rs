@@ -87,6 +87,20 @@ fn recent_lines() -> Vec<Value> {
         .collect()
 }
 
+/// A switch that says yes and hands back no address is not up: the panel would
+/// read "connected" next to "not checked yet" forever, which is what WARP did on
+/// a real phone. Ask the exit instead of trusting the handshake.
+fn needs_exit_probe(ok: bool, ip: Option<&str>) -> bool {
+    ok && ip.map(str::is_empty).unwrap_or(true)
+}
+
+/// The doctor's probe is a route change only when a route was in use. A direct
+/// connection answers that probe too, and recording it wrote "NONE ok" rows into
+/// the history of a phone that had just lost its tunnel.
+fn fix_is_a_route_change(mode: &str) -> bool {
+    !mode.eq_ignore_ascii_case("NONE")
+}
+
 // ---------------- files the app also reads ----------------
 
 fn ensure_curl_shim(home: &Path) -> std::io::Result<()> {
@@ -522,13 +536,42 @@ fn dispatch(mut req: tiny_http::Request, ctx: &Ctx) {
             });
             let _ = unlock_epoch(epoch);
             match result {
-                Ok(Ok(v)) => {
-                    let ok = v["ok"].as_bool() == Some(true);
-                    remember_change(&mode, ok, v["ip"].as_str());
+                Ok(Ok(mut v)) => {
+                    let mut ok = v["ok"].as_bool() == Some(true);
+                    let mut ip = v["ip"].as_str().unwrap_or("").to_string();
+                    if needs_exit_probe(ok, Some(ip.as_str())) {
+                        let probe = watch::runtime()
+                            .block_on(check_ip())
+                            .unwrap_or_else(|e| json!({ "ok": false, "message": e }));
+                        let found = probe["ip"].as_str().unwrap_or("");
+                        if probe["ok"].as_bool() == Some(true) && !found.is_empty() {
+                            ip = found.to_string();
+                            v["ip"] = Value::String(ip.clone());
+                        } else {
+                            ok = false;
+                            let message = probe["message"]
+                                .as_str()
+                                .filter(|m| !m.is_empty())
+                                .unwrap_or("the route came up but the exit address did not answer")
+                                .to_string();
+                            v["ok"] = json!(false);
+                            v["message"] = json!(message.clone());
+                            note(StatusEvent { message, ..StatusEvent::default() });
+                        }
+                    }
+                    let recorded = if ip.is_empty() { None } else { Some(ip.as_str()) };
+                    remember_change(&mode, ok, recorded);
                     send(req, 200, v)
                 }
-                Ok(Err(e)) => send(req, 200, json!({ "ok": false, "message": e })),
-                Err(_) => send(req, 200, json!({ "ok": false, "message": "the switch took too long and was released" })),
+                Ok(Err(e)) => {
+                    note(StatusEvent { message: e.clone(), ..StatusEvent::default() });
+                    send(req, 200, json!({ "ok": false, "message": e }))
+                }
+                Err(_) => {
+                    let message = "the switch took too long and was released";
+                    note(StatusEvent { message: message.into(), ..StatusEvent::default() });
+                    send(req, 200, json!({ "ok": false, "message": message }))
+                }
             }
         }
         ("POST", "/new-ip") => {
@@ -546,10 +589,22 @@ fn dispatch(mut req: tiny_http::Request, ctx: &Ctx) {
                     let ok = v["ok"].as_bool() == Some(true);
                     let mode = get_mode().unwrap_or(json!("NONE"));
                     remember_change(mode.as_str().unwrap_or("NONE"), ok, v["ip"].as_str());
+                    if !ok {
+                        if let Some(message) = v["message"].as_str().filter(|m| !m.is_empty()) {
+                            note(StatusEvent { message: message.to_string(), ..StatusEvent::default() });
+                        }
+                    }
                     send(req, 200, v)
                 }
-                Ok(Err(e)) => send(req, 200, json!({ "ok": false, "message": e })),
-                Err(_) => send(req, 200, json!({ "ok": false, "message": "the IP change took too long and was released" })),
+                Ok(Err(e)) => {
+                    note(StatusEvent { message: e.clone(), ..StatusEvent::default() });
+                    send(req, 200, json!({ "ok": false, "message": e }))
+                }
+                Err(_) => {
+                    let message = "the IP change took too long and was released";
+                    note(StatusEvent { message: message.into(), ..StatusEvent::default() });
+                    send(req, 200, json!({ "ok": false, "message": message }))
+                }
             }
         }
         ("POST", "/options") => {
@@ -610,7 +665,10 @@ fn dispatch(mut req: tiny_http::Request, ctx: &Ctx) {
             if probe["ok"].as_bool() == Some(true) {
                 let mode = get_mode().unwrap_or(json!("NONE"));
                 let ip = probe["ip"].clone();
-                remember_change(mode.as_str().unwrap_or("NONE"), true, ip.as_str());
+                let mode = mode.as_str().unwrap_or("NONE").to_string();
+                if fix_is_a_route_change(&mode) {
+                    remember_change(&mode, true, ip.as_str());
+                }
                 return send(
                     req,
                     200,
@@ -652,13 +710,27 @@ fn dispatch(mut req: tiny_http::Request, ctx: &Ctx) {
                     let ok = v["ok"].as_bool() == Some(true);
                     let mode = get_mode().unwrap_or(json!("NONE"));
                     let mode = mode.as_str().unwrap_or("NONE").to_string();
-                    remember_change(&mode, ok, v["ip"].as_str());
+                    if fix_is_a_route_change(&mode) {
+                        remember_change(&mode, ok, v["ip"].as_str());
+                    }
+                    if !ok {
+                        if let Some(message) = v["message"].as_str().filter(|m| !m.is_empty()) {
+                            note(StatusEvent { message: message.to_string(), ..StatusEvent::default() });
+                        }
+                    }
                     let mut out = v;
                     out["mode"] = json!(mode);
                     send(req, 200, out)
                 }
-                Ok(Err(e)) => send(req, 200, json!({ "ok": false, "message": e })),
-                Err(_) => send(req, 200, json!({ "ok": false, "message": "the repair took too long and was released" })),
+                Ok(Err(e)) => {
+                    note(StatusEvent { message: e.clone(), ..StatusEvent::default() });
+                    send(req, 200, json!({ "ok": false, "message": e }))
+                }
+                Err(_) => {
+                    let message = "the repair took too long and was released";
+                    note(StatusEvent { message: message.into(), ..StatusEvent::default() });
+                    send(req, 200, json!({ "ok": false, "message": message }))
+                }
             }
         }
         ("POST", "/fetch-list") => {
@@ -1298,6 +1370,52 @@ mod tests {
         assert!(
             out["paths"]["agentsMd"].as_str().unwrap_or("").ends_with("AGENTS.md"),
             "diagnostics does not name the instruction file"
+        );
+    }
+
+    #[test]
+    fn a_route_that_reports_up_without_an_address_is_probed() {
+        // WARP on a real phone answered ok with no exit address, and the panel
+        // read "connected" next to "not checked yet" until the route changed.
+        assert!(needs_exit_probe(true, None));
+        assert!(needs_exit_probe(true, Some("")));
+        assert!(!needs_exit_probe(true, Some("203.0.113.9")));
+        assert!(
+            !needs_exit_probe(false, None),
+            "a switch that already failed needs no probe"
+        );
+    }
+
+    #[test]
+    fn the_doctor_only_records_a_route_that_was_in_use() {
+        // A direct connection answers the doctor's probe too; recording it wrote
+        // "NONE ok" rows into the history of a phone that had lost its tunnel.
+        assert!(!fix_is_a_route_change("NONE"));
+        assert!(!fix_is_a_route_change("none"));
+        assert!(fix_is_a_route_change("WARP"));
+        assert!(fix_is_a_route_change("AUTO"));
+        assert!(fix_is_a_route_change("URNETWORK"));
+    }
+
+    #[test]
+    fn a_failed_action_leaves_its_reason_in_the_lines() {
+        let _ = test_home();
+        let before = recent_lines().len();
+        note(StatusEvent {
+            message: "WARP did not answer".into(),
+            ..StatusEvent::default()
+        });
+        let lines = recent_lines();
+        assert!(lines.len() > before || !lines.is_empty(), "no line was kept");
+        assert_eq!(
+            lines.last().map(|line| line["text"].clone()),
+            Some(json!("WARP did not answer")),
+            "the newest line is not the failure: {lines:?}"
+        );
+        assert_eq!(
+            state_json(&ctx_for_tests())["note"],
+            json!("WARP did not answer"),
+            "the panel's Last step reads the note, not the lines"
         );
     }
 
