@@ -1,11 +1,79 @@
 # Verification
 
-<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 48968513205 48968811816 48969095898 48969496405 48969824048 48970719041 48970719202 48972736585 48973065051 48974242442 48974242470 48974399068 48974398956 48975325285 48975325338 48980472940 48980472934 48988004846 48988304337 48989104294 48990814552 48990814579 48990814590 48992078637 48992090700 48992090728 48996412020 48996825147 48997255931 48997828043 48997828072 48998140220 48998140251 49091658270 49092206541 49092757118 49093694120 49093697934 49095566862 49096272382 49096805985 49097585140 49097587789 49100585943 49100941899 49101477297 49101837997 49101838121 49102520784 49102520747 -->
+<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 48968513205 48968811816 48969095898 48969496405 48969824048 48970719041 48970719202 48972736585 48973065051 48974242442 48974242470 48974399068 48974398956 48975325285 48975325338 48980472940 48980472934 48988004846 48988304337 48989104294 48990814552 48990814579 48990814590 48992078637 48992090700 48992090728 48996412020 48996825147 48997255931 48997828043 48997828072 48998140220 48998140251 49091658270 49092206541 49092757118 49093694120 49093697934 49095566862 49096272382 49096805985 49097585140 49097587789 49100585943 49100941899 49101477297 49101837997 49101838121 49102520784 49102520747 49103408173 49103785463 49103785527 49103782510 -->
 
 Every claim on this page names a run. `.github/scripts/check-evidence.sh` reads
 the marker above and asks GitHub for each run's conclusion, so a note cannot cite
 a run that failed or never happened. Historical failures stay in prose, where
 they belong: a red run and the fix it forced are part of the record.
+
+## 1.9.1 - Change IP from the shade
+
+A phone reaches for a control beside another app, not inside this one. 1.9.1
+puts the desktop's **Change IP** in the Quick Settings shade and on the engine's
+ongoing notification, and both run exactly the `POST /new-ip` the panel runs.
+
+`InfiniteActions` is the shared half: the two action ids, the words the tile
+shows for a given `/state`, and the sentence a daemon answer becomes. All pure
+functions of JSON, so eight JVM tests pin the cases that matter - a build with no
+route engine, a stopped engine, a rotation in flight, a recovery, the mode and
+address line, and a refusal staying a refusal.
+
+The tile is a view, never a supervisor: it repaints from `/state` on
+`onStartListening` and deliberately does not start the daemon, because
+`EngineService` already restarts it every 30 s and a tile that spawned a process
+would leave one nothing watches. The notification action is handled by
+`EngineService` itself; when the service is not supervising an engine it still
+runs the call, leaves a low-importance **Route** notification with the answer and
+stops, so no started service outlives its job.
+
+No home-screen widget: a widget can only redraw while a process is alive, and
+this app's state lives in a daemon that stops with it, so a widget would show a
+route that can no longer be confirmed.
+
+| Run | Commit / tag | Result |
+|---|---|---|
+| [49103408173](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49103408173) | `9ed7fcc` | success - **179 unit tests** (8 new for the tile and the action) and both APKs |
+| [49103785463](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49103785463) | `app-v1.9.1` | success - the tag build published both APKs, `CN=OC Infinite`, both route-engine digests verified, and the release body it wrote carries only the 1.9.1 section |
+| [49103785527](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49103785527) | `app-v1.9.1` | success - the emulator matrix (API 34 and API 36) on the tag commit |
+| [49103782510](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49103782510) | `c4826a9` | success - every run id cited in this file is green |
+
+The tag run also exercised the release-body change from 1.9.0's own commit: the
+body it published has one `# OC Infinite 1.9.1` heading and none of the 1.9.0
+text, which is what the `awk` in `android.yml` is for.
+
+### Artifacts
+
+Route engine `infinite-v0.1.4` (unchanged from 1.9.0, published by run
+[49100941899](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49100941899)):
+
+| Asset | Bytes | SHA-256 |
+|---|---|---|
+| `oc-infinite-android-aarch64.tar.gz` | 8,482,443 | `90ce03cc49403f84a37a537a42d1216090da582719c71eee7466846a1b7e0eb6` |
+| `oc-infinite-android-x86_64.tar.gz` | 9,269,424 | `d9ef5b52d3f36b6e23b8e736ce82f279f7236dce6351ac299720fb6ceace6461` |
+
+`app-v1.9.1`, published by run
+[49103785463](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49103785463):
+
+| Asset | Bytes | SHA-256 |
+|---|---|---|
+| `app-release.apk` (arm64-v8a) | 98,267,184 | `5cc6af7f432849e897d5d479cda6d255b657110ad6a57d4529029b232406ed73` |
+| `app-release-x86_64.apk` | 98,501,896 | `5a7c02553ca4de9c305639eb046d49af333b513df39e7ea393f7159aab624ea6` |
+
+Both route engines and both `wireproxy` members are byte-identical to the
+`infinite-v0.1.4` tarballs (`93f5593b…`, `f9f95bf2…` for the daemons;
+`7ec8ebb1…`, `2d895073…` for wireproxy).
+
+Package `1.9.1`, versionCode 15; the certificate is still `CN=OC Infinite`
+(SHA-256 `3aa6e85928f43d51c154c60a34ac07d3995abe3e2c5095e2be286f1745f856e8`), so
+it installs over 1.9.0 without an uninstall.
+
+### Not yet on hardware
+
+The tile and the notification action have never been tapped on a phone. They
+compile, the manifest declares them, the emulator matrix runs, and eight JVM
+tests pin their words - but the shade's collapsed layout at 200% font and a real
+rotation from a tile tap are recorded as owed in `docs/DEVICE-CHECKLIST.md`.
 
 ## 1.9.0 - the desktop surfaces that fit in a phone
 
