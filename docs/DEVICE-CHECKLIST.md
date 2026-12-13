@@ -34,6 +34,10 @@ Results for 1.7.1 on a OnePlus 11R:
 | Route rotation | Settings -> Model providers as usual, then Infinite: pick **WARP**, wait for "connected" and an exit IP; tap **New IP**, confirm the address changes and a chat still answers. Then force a free-limit answer and confirm the engine changes the route and resumes the same chat. Phone-side, with no PC attached |
 | Limit after a freeze | With Auto on and a free model, send a prompt, background the app until the limit lands, then reopen. The chat continues on its own: a new exit IP, the continue message, no tap. Force-stop the app first and repeat; the service should bring the daemon back |
 | Route modes | Switch Auto, WARP and None. The engine stays connected across each switch (the gate holds requests), and None goes direct |
+| Proxy and SOCKS5 | Infinite -> **More options**: paste one working `host:port` proxy and one working SOCKS5 server, pick Proxy, then SOCKS5. Each reports an exit IP, a chat answers, and **New IP** moves to another entry of the same list |
+| URnetwork | Pick URnetwork: a free account is created on first use and an exit IP appears. If the API refuses, the panel says so instead of hanging |
+| Options round-trip | After setting exit country, fast mode, an address count and a change-IP URL, close and reopen the panel. Every field shows what was saved. Then **Forget used addresses** and confirm the count goes to zero |
+| Auto-rotate off | Turn **Auto-rotate on a spent route** off, force a free-limit answer: the chat stays on the limit and no rotation starts. Turn it on, force another limit: it recovers. This is the switch 1.8.1 wired to the wrong option |
 | Background | Send a long prompt, lock the screen for five minutes. Notification arrives; tapping opens that session. Engine still answers afterwards |
 | Battery | Engine idle, screen off, one hour. Record the percentage drop; expect low single digits with the exemption granted |
 | Storage | Browse a 200 MB folder, run a long session, then check app storage growth is bounded and `engine.log` is at most 2 MB |

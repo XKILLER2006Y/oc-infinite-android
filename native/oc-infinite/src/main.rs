@@ -290,7 +290,14 @@ fn state_json(ctx: &Ctx) -> Value {
     let mode = get_mode().unwrap_or(json!("NONE"));
     let opts = get_options().unwrap_or_else(|_| json!({}));
     let ip = known_ip().unwrap_or(Value::Null);
-    let l = live().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    // Copy out and drop the guard: the status hook also takes this lock, and it
+    // runs from inside the engine's own state lock. Holding it here while
+    // calling `lock_holder` or the token tracker would order the two locks
+    // against each other, which is how a deadlock starts.
+    let (note, event_ip, event_at) = {
+        let l = live().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        (l.message.clone(), l.ip.clone(), l.at)
+    };
     let t = watch::get_token_stats();
     let counts = |input: u64, output: u64, reasoning: u64, cache_read: u64, cache_write: u64, total: u64| {
         json!({
@@ -324,9 +331,9 @@ fn state_json(ctx: &Ctx) -> Value {
         "rotating": engine::is_rotating(),
         "recovering": engine::is_recovering(),
         "lockedBy": lock_holder(None).unwrap_or(json!("")),
-        "note": l.message,
-        "eventIp": l.ip,
-        "eventAt": l.at,
+        "note": note,
+        "eventIp": event_ip,
+        "eventAt": event_at,
         "engine": engine_reachable(ctx.engine_port),
         "warp": infinite_core::warp_direct::available().unwrap_or_else(|_| json!({ "ok": false })),
         "gate": ctx.gate,
