@@ -177,7 +177,10 @@ jobs:
             # notes were written expecting.
             notes="$(mktemp)"
             if [ -f docs/RELEASE-NOTES.md ]; then
-              cp docs/RELEASE-NOTES.md "$notes"
+              # Only the newest section: the file keeps older releases below a
+              # `---` rule, and a body that carries every past release buries
+              # the one being installed.
+              awk '/^---$/{exit} {print}' docs/RELEASE-NOTES.md > "$notes"
             else
               printf '%s\n' "Native Android client with Node and the OpenCode engine embedded. Install the APK, tap Start engine, done — no Termux, no PC." > "$notes"
             fi

@@ -1,11 +1,101 @@
 # Verification
 
-<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 48968513205 48968811816 48969095898 48969496405 48969824048 48970719041 48970719202 48972736585 48973065051 48974242442 48974242470 48974399068 48974398956 48975325285 48975325338 48980472940 48980472934 48988004846 48988304337 48989104294 48990814552 48990814579 48990814590 48992078637 48992090700 48992090728 48996412020 48996825147 48997255931 48997828043 48997828072 48998140220 48998140251 49091658270 49092206541 49092757118 49093694120 49093697934 49095566862 49096272382 49096805985 49097585140 49097587789 -->
+<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 48968513205 48968811816 48969095898 48969496405 48969824048 48970719041 48970719202 48972736585 48973065051 48974242442 48974242470 48974399068 48974398956 48975325285 48975325338 48980472940 48980472934 48988004846 48988304337 48989104294 48990814552 48990814579 48990814590 48992078637 48992090700 48992090728 48996412020 48996825147 48997255931 48997828043 48997828072 48998140220 48998140251 49091658270 49092206541 49092757118 49093694120 49093697934 49095566862 49096272382 49096805985 49097585140 49097587789 49100585943 49100941899 49101477297 49101837997 49101838121 -->
 
 Every claim on this page names a run. `.github/scripts/check-evidence.sh` reads
 the marker above and asks GitHub for each run's conclusion, so a note cannot cite
 a run that failed or never happened. Historical failures stay in prose, where
 they belong: a red run and the fix it forced are part of the record.
+
+## 1.9.0 - the desktop surfaces that fit in a phone
+
+1.8.3 closed the gap around the route. 1.9.0 copies the rest of the desktop's
+Infinite bar, and where the desktop depends on a program an APK cannot carry, it
+uses the app that replaces it.
+
+Auto JB is `infinite-core`'s `agents_md`, exposed rather than reimplemented: the
+daemon writes `<data>/agents-md/AGENTS.md`, refreshes it on a preset change, and
+`POST /agents-md` runs the dialog's six actions (`enabled`, `content`, `reset`,
+`preset`, `save`, `delete`), each answering the whole state. The app half is the
+part the desktop got from `service_env()`: the engine is started with
+`OPENCODE_INFINITE_AUTO_JB_FILE` and the same `OPENCODE_CONFIG_CONTENT`, so the
+instruction loader drops the project and global `AGENTS.md` while the file has
+text, and the free hosted models carry their real context windows (262,144 /
+490,000 / 305,000) instead of the engine's smaller assumption.
+
+The provider lanes are `ensure_providers()` at daemon start. The profile is
+`include_str!` of the desktop's `provider-profile.json` inside `infinite-core`,
+so DeepAI and OmniRoute are written into `opencode.json` with no asset and
+survive the next run; `/providers` reports and saves their keys. The DeepAI
+browser login stays desktop-only - it shells out to `xdg-open`/`rundll32`.
+
+`GET /diagnostics` answers the live state, every saved option, the ten-entry
+change history, the daemon's own 24-line status ring, both lanes and the host
+paths. The panel copies that plus both log tails.
+
+Ported app-side behaviour: the desktop's 20-second health pass with the
+two-minute repair floor and its "only while Auto-rotate is off" rule; the
+first-run page; **Full status detail** and **Advanced** as saved settings. Tor
+runs through Orbot's SOCKS5 port when Orbot answers on 9050, and the Android VPN
+apps are listed, opened and explained instead of offered as modes.
+
+| Run | Commit / tag | Result |
+|---|---|---|
+| [49100585943](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49100585943) | `59097bc` | success - host tests **10 passed** (Auto JB writing the file the engine reads, the preset round trip, `/diagnostics` carrying the state and the lines, the lanes surviving a second run) and both ABI daemon builds |
+| [49100941899](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49100941899) | `infinite-v0.1.4` | success - host tests, both ABI builds, published the route engine assets |
+| [49101477297](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49101477297) | `63ffe2f` | success - **171 unit tests**, both APKs, `route engine <- infinite-v0.1.4` for both ABIs |
+| [49101837997](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49101837997) | `app-v1.9.0` | success - the tag build published both APKs, `CN=OC Infinite`, both route-engine digests verified |
+| [49101838121](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49101838121) | `app-v1.9.0` | success - the emulator matrix (API 34 and API 36) on the tag commit |
+
+One red run is part of the record.
+[49100586531](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49100586531)
+failed on the commit before the fix: the new initial state called
+`RouteExtras.installed(app)` from `initialState()`, where `app` is the
+constructor parameter and not a property, so Kotlin resolved nothing
+(`Unresolved reference 'app'`, AppViewModel.kt:164-165). `53b8b57` uses
+`getApplication<Application>()`, which is what a ViewModel is supposed to use,
+and the same 171 tests pass at 49101477297.
+
+### Artifacts
+
+Route engine `infinite-v0.1.4`, published by run
+[49100941899](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49100941899):
+
+| Asset | Bytes | SHA-256 |
+|---|---|---|
+| `oc-infinite-android-aarch64.tar.gz` | 8,482,443 | `90ce03cc49403f84a37a537a42d1216090da582719c71eee7466846a1b7e0eb6` |
+| `oc-infinite-android-x86_64.tar.gz` | 9,269,424 | `d9ef5b52d3f36b6e23b8e736ce82f279f7236dce6351ac299720fb6ceace6461` |
+
+`app-v1.9.0`, published by run
+[49101837997](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49101837997):
+
+| Asset | Bytes | SHA-256 |
+|---|---|---|
+| `app-release.apk` (arm64-v8a) | 98,261,292 | `da883ff16c999a856430a81b3d4a2fd26903d58f9ff0cc4a06d4b4b9d139255c` |
+| `app-release-x86_64.apk` | 98,496,004 | `8ef76c77e07febe51f6e52d333a8ae2c10c135292c0f60dd8b4c5720cb78a831` |
+
+Both daemons inside the APKs are byte-identical to the published
+`infinite-v0.1.4` tarballs, and so are both `wireproxy` members:
+
+| Member | Bytes | SHA-256 |
+|---|---|---|
+| `lib/arm64-v8a/liboc_infinite_exec.so` | 10,893,560 | `93f5593b6fc8d16c164c04df6613205c6dfca02e6d5825696c455b96f8ecae73` |
+| `lib/x86_64/liboc_infinite_exec.so` | 12,111,816 | `f9f95bf250182bd431c964910914846bf4ea3f4597ed7b00be6d31180d54ec68` |
+| `lib/arm64-v8a/libwireproxy_exec.so` | 10,158,204 | `7ec8ebb1bc05c479018450b90464b24b28650904394c5dbf5c0d4ea31359b893` |
+| `lib/x86_64/libwireproxy_exec.so` | 10,895,484 | `2d895073da8af0b23b76c8e451a1cecef2e5b490693ec43fcaac0c718ac4de6a` |
+
+`releases/latest` reports `app-v1.9.0`. Package `1.9.0`, versionCode 14; the
+certificate is still `CN=OC Infinite` (SHA-256
+`3aa6e85928f43d51c154c60a34ac07d3995abe3e2c5095e2be286f1745f856e8`), so it
+installs over 1.8.3 without an uninstall.
+
+### Not yet on hardware
+
+The OnePlus 11R is still detached. The emulator matrix (171 unit tests, API 34
+and 36), the JVM tests and the ten daemon host tests are green, but Auto JB
+reaching a real model, a real DeepAI or OmniRoute answer, Orbot's SOCKS5 on a
+phone, the health pass against a dropped Wi-Fi and the lanes after a restart have
+not been run on hardware. `docs/DEVICE-CHECKLIST.md` carries the six rows.
 
 ## 1.8.3 - the doctor, the change history and a list from a URL
 
