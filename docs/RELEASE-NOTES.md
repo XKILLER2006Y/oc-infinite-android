@@ -1,3 +1,51 @@
+# OC Infinite 1.9.3 - the route engine stops shrugging
+
+The 1.9.1 pass on the phone produced two route findings that the app could not
+fix, because they were not app defects. This release ships the engine that owns
+them: `infinite-v0.1.5`, staged by the APK with both digests pinned.
+
+## A failure now says why
+
+`POST /mode`, `POST /new-ip` and `POST /fix` answered the caller with a message
+and then dropped it. The daemon's own status lines stayed empty, which is why the
+panel's **Last step** row was blank after WARP failed and only the notification
+carried the reason, once, at the moment it happened. Every failure path now
+writes the reason into the note and into the lines, so the panel shows it and
+`Copy diagnostics` still carries it afterwards.
+
+## `ok` without an address is not connected
+
+WARP on that phone answered `ok:true` with no exit address and the panel sat on
+`connected` next to `Exit IP: not checked yet` until the route was changed by
+hand. A switch that answers `ok` and hands back no address is now probed: if the
+exit answers, its address is the result; if it does not, the switch is a failure
+with that reason. A tunnel that comes up and carries nothing can no longer be
+drawn as a working route.
+
+## The doctor stops inventing route changes
+
+`POST /fix` on a direct connection recorded `NONE ok:true` in the change history,
+so a phone that had just lost its tunnel showed a successful route change at the
+top of the list. The doctor now records a change only when a route was in use.
+
+## The tests answer the same way twice
+
+`infinite-v0.1.5`'s first tag run failed `auto_jb_writes_the_file_the_engine_reads`
+minutes after the same commit passed on `main`. Two Auto JB tests write the same
+instruction file and `cargo test` runs them in parallel. Every test that touches
+the shared home now takes one lock. The tag was deleted rather than published
+over a red run, and the release below is the second attempt.
+
+## What this does not fix
+
+WARP did not reach the internet on that network on either attempt. That is a
+network condition, not a boolean the daemon can set: what changed is that the
+engine now reports it instead of drawing a connected card, and the failure
+reaches the panel. The same goes for Auto: when the chosen route dies, the reason
+is visible instead of only being pushed to a notification.
+
+---
+
 # OC Infinite 1.9.2 - the hardware pass pays for itself
 
 1.9.1 was the first build of the route engine to run on a phone. It worked: the

@@ -1,11 +1,56 @@
 # Verification
 
-<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 48968513205 48968811816 48969095898 48969496405 48969824048 48970719041 48970719202 48972736585 48973065051 48974242442 48974242470 48974399068 48974398956 48975325285 48975325338 48980472940 48980472934 48988004846 48988304337 48989104294 48990814552 48990814579 48990814590 48992078637 48992090700 48992090728 48996412020 48996825147 48997255931 48997828043 48997828072 48998140220 48998140251 49091658270 49092206541 49092757118 49093694120 49093697934 49095566862 49096272382 49096805985 49097585140 49097587789 49100585943 49100941899 49101477297 49101837997 49101838121 49102520784 49102520747 49103408173 49103785463 49103785527 49103782510 49124355781 49125401035 49125400940 49126468288 49126468304 49128614268 -->
+<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 48968513205 48968811816 48969095898 48969496405 48969824048 48970719041 48970719202 48972736585 48973065051 48974242442 48974242470 48974399068 48974398956 48975325285 48975325338 48980472940 48980472934 48988004846 48988304337 48989104294 48990814552 48990814579 48990814590 48992078637 48992090700 48992090728 48996412020 48996825147 48997255931 48997828043 48997828072 48998140220 48998140251 49091658270 49092206541 49092757118 49093694120 49093697934 49095566862 49096272382 49096805985 49097585140 49097587789 49100585943 49100941899 49101477297 49101837997 49101838121 49102520784 49102520747 49103408173 49103785463 49103785527 49103782510 49124355781 49125401035 49125400940 49126468288 49126468304 49128614268 49129831441 49130655343 49130961576 49131463416 49131463478 -->
 
 Every claim on this page names a run. `.github/scripts/check-evidence.sh` reads
 the marker above and asks GitHub for each run's conclusion, so a note cannot cite
 a run that failed or never happened. Historical failures stay in prose, where
 they belong: a red run and the fix it forced are part of the record.
+
+## 1.9.3 - the route engine stops shrugging
+
+The two route findings from the 1.9.1 hardware pass belonged to the daemon, not
+the APK. This release carries `infinite-v0.1.5`, which owns them.
+
+| Change | Why |
+|---|---|
+| A failure leaves its reason | `/mode`, `/new-ip` and `/fix` sent the message to the caller and dropped it, so the panel's **Last step** row was blank after WARP failed. Every failure path now writes the reason into the note and into the status lines |
+| `ok` without an address is a failure | WARP answered `ok:true` with no exit address and the panel read `connected` next to `Exit IP: not checked yet` until the route changed by hand. A switch that answers without an address is probed, and a probe that does not answer turns the switch into a failure |
+| The doctor records only real route changes | `POST /fix` on a direct connection wrote `NONE ok:true` into the change history, so a phone that had just lost its tunnel showed a successful route change at the top |
+| The tests answer twice the same | `infinite-v0.1.5`'s first tag run failed `auto_jb_writes_the_file_the_engine_reads` minutes after the same commit passed on `main`: two Auto JB tests write the same file and `cargo test` runs them in parallel. Every test that touches the shared home takes one lock |
+
+| Run | Commit / tag | Result |
+|---|---|---|
+| [49129831441](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49129831441) | `29b03d4` | success - host tests compile the daemon changes before any tag exists |
+| [49130125958](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49130125958) | `infinite-v0.1.5` (first cut) | **failure** - `auto_jb_writes_the_file_the_engine_reads`, the parallel-file race. The tag was deleted instead of publishing over it |
+| [49130655343](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49130655343) | `c8109a7` | success - host tests, with one lock around every test that shares a home |
+| [49130961576](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49130961576) | `infinite-v0.1.5` (second cut) | success - host tests and both ABI builds; published the route engine tarballs |
+| [49131463416](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49131463416) | `9ac8849` | success - the app stages the new tag: unit tests, both APKs, pinned digests verified |
+| [49131463478](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49131463478) | `9ac8849` | **failure then success** - API 34 failed `PtyTest` with `engine never answered /api/info`; API 36 passed. Rerun green on both. The cause was in the test: it slept before the stop, so `start()` adopted a dying engine. Kept here because it happened |
+
+### Artifacts
+
+`infinite-v0.1.5`, published by run
+[49130961576](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49130961576).
+The `wireproxy` members are byte-identical to `infinite-v0.1.4`; only the daemon
+changed.
+
+| Asset | Bytes | SHA-256 |
+|---|---|---|
+| `oc-infinite-android-aarch64.tar.gz` | 8,482,904 | `b46cea0a6c263807b068fdf881166fddadc8a81083c6ab8ede229abf197e9e06` |
+| `oc-infinite-android-x86_64.tar.gz` | 9,271,677 | `ceccd7331592018151d2cae88650c7b0b441da779bc059c0383ff19eebd68a55` |
+
+Inside the tarballs, downloaded from the release and hashed here:
+
+| Member | Bytes | SHA-256 |
+|---|---|---|
+| `liboc_infinite_exec.so` (arm64) | 10,896,376 | `0764bdf1108e3c79509bbca1dad95fc426bc7a8c0f14edf6d6a8c4c6da6284fc` |
+| `liboc_infinite_exec.so` (x86_64) | 12,116,168 | `2ebaa2ad8648a93950b6d960e37bfb410bd18ec0d3f21b357f6a940c2e40f415` |
+| `libwireproxy_exec.so` (arm64) | 10,158,204 | `7ec8ebb1bc05c479018450b90464b24b28650904394c5dbf5c0d4ea31359b893` |
+| `libwireproxy_exec.so` (x86_64) | 10,895,484 | `2d895073da8af0b23b76c8e451a1cecef2e5b490693ec43fcaac0c718ac4de6a` |
+
+`.github/scripts/fetch-engine.sh` pins `infinite-v0.1.5` and both tarball
+digests, so an app build that names the tag without those bytes fails.
 
 ## 1.9.2 - the hardware pass pays for itself
 

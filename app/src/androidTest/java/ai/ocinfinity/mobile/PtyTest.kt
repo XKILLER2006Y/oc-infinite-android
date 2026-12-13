@@ -35,8 +35,13 @@ class PtyTest {
     fun setUp() {
         EngineService.stop(context)
         runCatching { context.stopService(android.content.Intent(context, EngineService::class.java)) }
-        Thread.sleep(600)
         EngineRuntime.stop()
+        // 1.9.3: this used to sleep 600 ms *before* the stop, so there was no
+        // wait after it. `start()` probes the port and adopts what it finds, so
+        // a child that had not finished dying was adopted as ours and returned
+        // success; /api/info then timed out for the full two minutes with the
+        // engine's banner as the only log line. Wait for the port to close.
+        awaitPortClosed()
     }
 
     @After
@@ -145,11 +150,39 @@ class PtyTest {
         val deadline = System.currentTimeMillis() + timeoutMs
         var last = "no answer"
         while (System.currentTimeMillis() < deadline) {
-            val result = runCatching { request(path) }.getOrNull()
-            if (result != null && result.first == 200) return
-            if (result != null) last = "HTTP ${result.first}: ${result.second.take(300)}"
+            val result = runCatching { request(path) }
+            val response = result.getOrNull()
+            if (response != null && response.first == 200) return
+            last = if (response != null) {
+                "HTTP ${response.first}: ${response.second.take(300)}"
+            } else {
+                "no answer: ${result.exceptionOrNull()?.message ?: "unknown"}"
+            }
             Thread.sleep(600)
         }
-        throw AssertionError("engine never answered $path ($last)\n${EngineRuntime.tail(context, 40)}")
+        throw AssertionError(
+            "engine never answered $path ($last)\n${engineFacts()}\n${EngineRuntime.tail(context, 40)}",
+        )
     }
+
+    /** Enough to tell a dead engine from one that is up and not answering. */
+    private fun engineFacts(): String {
+        val tcp = runCatching {
+            java.net.Socket().use { socket ->
+                socket.connect(java.net.InetSocketAddress("127.0.0.1", 4096), 800)
+                "accepting"
+            }
+        }.getOrElse { "refused: ${it.javaClass.simpleName}" }
+        return "running=${EngineRuntime.running()} port4096=$tcp lastError=${EngineRuntime.lastError}"
+    }
+
+    /** `start()` adopts whatever answers the port, so a dying child has to be gone first. */
+    private fun awaitPortClosed(timeoutMs: Long = 10_000) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline && portOpen()) Thread.sleep(150)
+    }
+
+    private fun portOpen(): Boolean = runCatching {
+        java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", 4096), 300) }
+    }.isSuccess
 }
