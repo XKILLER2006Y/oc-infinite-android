@@ -1,6 +1,9 @@
 package ai.ocinfinity.mobile
 
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -1046,7 +1049,7 @@ class AppViewModel @JvmOverloads constructor(
                 if (ui.screen == Screen.Chat && ui.busy) refreshChat()
                 if (ui.screen == Screen.Connect) probeEngine(autoStart = false)
                 if (ui.screen == Screen.Sessions && !ui.streamConnected) refreshSessions(showLoading = false)
-                if (ui.infiniteOpen) refreshInfinite()
+                if (ui.infiniteOpen || ui.setupOpen) refreshInfinite()
                 // Every fourth tick is the desktop's 20-second health pass; the
                 // repair itself is rate-limited to once every two minutes.
                 if (++pollTick % 4 == 0) healRouteIfNeeded()
@@ -1218,8 +1221,7 @@ class AppViewModel @JvmOverloads constructor(
         // The desktop opens its ConnectionDialog once on a new install. The
         // phone's version is one page: what works here, and one tap to use it.
         if (!prefs.infiniteSetupDone) {
-            ui = ui.sheet("setup").copy(setupOpen = true)
-            refreshRoutes()
+            openSetup()
             return
         }
         showInfinite()
@@ -1251,6 +1253,10 @@ class AppViewModel @JvmOverloads constructor(
     fun openSetup() {
         ui = ui.sheet("setup").copy(setupOpen = true)
         refreshRoutes()
+        // The page reports what the route engine says, never the defaults the
+        // screen started with. 1.9.1 skipped this, so a phone with the daemon up
+        // read "Route engine: missing" on its own first-run page.
+        refreshInfinite()
     }
 
     fun closeSetup(skip: Boolean = false) {
@@ -1260,13 +1266,41 @@ class AppViewModel @JvmOverloads constructor(
         showInfinite()
     }
 
-    /** One tap on the first-run page: Auto, Auto-rotate armed. */
+    /**
+     * One tap on the first-run page: Auto, Auto-rotate armed, panel open.
+     *
+     * Both daemon calls go out from one coroutine. `setInfiniteAutoRotate` takes
+     * the busy flag, and `setInfiniteMode` returns at its guard while that flag
+     * is held — so calling them in sequence from the click thread, which is what
+     * 1.9.1 did, armed Auto-rotate and silently left the mode where it was.
+     */
     fun setupAuto() {
         prefs.infiniteSetupDone = true
-        ui = ui.copy(setupOpen = false)
-        setInfiniteAutoRotate(true)
-        setInfiniteMode("AUTO")
-        toast("Auto is armed; the first request picks the route.")
+        showInfinite()
+        ui = ui.copy(infiniteBusy = true)
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            try {
+                withContext(Dispatchers.IO) {
+                    InfiniteDaemon.setOptions(app, JSONObject().put("auto", true))
+                }
+                val result = withContext(Dispatchers.IO) { InfiniteDaemon.setMode(app, "AUTO") }
+                val state = withContext(Dispatchers.IO) { InfiniteDaemon.state(app) }
+                val message = result.optString("message").takeIf { it.isNotBlank() }
+                ui = ui.copy(
+                    infinite = state,
+                    infiniteBusy = false,
+                    toast = if (result.optBoolean("ok")) {
+                        message ?: "Auto is armed; the first request picks the route."
+                    } else {
+                        message ?: "The route engine did not answer"
+                    },
+                )
+                if (result.optBoolean("ok")) probeEngine()
+            } finally {
+                if (ui.infiniteBusy) ui = ui.copy(infiniteBusy = false)
+            }
+        }
     }
 
     /** Reads the route engine's live state for the Infinite panel. */
@@ -1662,12 +1696,19 @@ class AppViewModel @JvmOverloads constructor(
         }
     }
 
-    /** Support bundle for the route engine: its state, history, lines and logs. */
-    fun infiniteDiagnosticsText(): String {
+    /**
+     * Support bundle for the route engine: its state, history, lines and logs.
+     *
+     * The state is a real HTTP round trip to the daemon, so this is a suspend
+     * call. 1.9.1 ran it straight from the sheet's click handler, and Android
+     * answered the main-thread socket with NetworkOnMainThreadException — the
+     * bundle that got copied was the exception, not the route.
+     */
+    suspend fun infiniteDiagnosticsText(): String = withContext(Dispatchers.IO) {
         val app = getApplication<Application>()
         val body = runCatching { InfiniteDaemon.diagnostics(app).toString(2) }.getOrNull()
             ?: "The route engine did not answer"
-        return buildString {
+        buildString {
             appendLine("OC Infinite route diagnostics")
             appendLine("Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}) - ${Diagnostics.deviceLabel()}")
             appendLine(body)
@@ -1681,6 +1722,21 @@ class AppViewModel @JvmOverloads constructor(
                 appendLine("--- engine log ---")
                 appendLine(engine)
             }
+        }
+    }
+
+    /** Fetches the bundle off the click thread, then puts it on the clipboard. */
+    fun copyInfiniteDiagnostics() {
+        viewModelScope.launch {
+            val text = infiniteDiagnosticsText()
+            runCatching {
+                val clipboard = getApplication<Application>()
+                    .getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(
+                    ClipData.newPlainText("OC Infinite route diagnostics", text),
+                )
+            }
+            toast("Route diagnostics copied")
         }
     }
 

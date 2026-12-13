@@ -189,7 +189,6 @@ fun InfiniteSheet(vm: AppViewModel) {
     val ui = vm.ui
     val info = ui.info
     val route = ui.infinite
-    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     var advanced by remember(ui.infiniteAdvanced) { mutableStateOf(ui.infiniteAdvanced) }
     Sheet(onDismiss = { vm.closeInfinite() }) {
         SheetHeader(
@@ -421,10 +420,7 @@ fun InfiniteSheet(vm: AppViewModel) {
                     Text("Set up", maxLines = 1)
                 }
                 OutlinedButton(
-                    onClick = {
-                        clipboard.setText(AnnotatedString(vm.infiniteDiagnosticsText()))
-                        vm.toast("Route diagnostics copied")
-                    },
+                    onClick = { vm.copyInfiniteDiagnostics() },
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.weight(1f),
                 ) {
