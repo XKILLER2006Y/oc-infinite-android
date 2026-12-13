@@ -66,7 +66,10 @@ Both route engines and both `wireproxy` members are byte-identical to the
 
 Package `1.9.1`, versionCode 15; the certificate is still `CN=OC Infinite`
 (SHA-256 `3aa6e85928f43d51c154c60a34ac07d3995abe3e2c5095e2be286f1745f856e8`), so
-it installs over 1.9.0 without an uninstall.
+it installs over 1.9.0 without an uninstall. `releases/latest` reports
+`app-v1.9.1`, and GitHub's own asset digests match the hashes above
+(`sha256:5cc6af7f…ed73` for arm64, `sha256:5a7c0255…4ea6` for x86_64), which is
+the server agreeing with the bytes rather than a note repeating itself.
 
 ### Not yet on hardware
 
