@@ -180,6 +180,11 @@ private fun routeHeadline(state: InfiniteState): String = when {
     !state.available -> "No route engine in this build"
     !state.running -> "Route engine stopped"
     state.mode.uppercase() == "NONE" || state.mode.isBlank() -> "Direct connection"
+    // A mode is not a route. WARP on the OnePlus reported a connected tunnel
+    // with no exit address, and this line said "connected" for two minutes
+    // while nothing answered. The address is the proof, not the mode.
+    state.ip == null && state.note.isNotBlank() -> "${modeLabel(state.mode)} did not answer"
+    state.ip == null -> "${modeLabel(state.mode)}: checking the exit"
     state.autoRoute -> "Auto: ${modeLabel(state.mode)}"
     else -> "${modeLabel(state.mode)} connected"
 }
@@ -206,7 +211,7 @@ fun InfiniteSheet(vm: AppViewModel) {
             Column(Modifier.padding(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     StatusDot(
-                        active = route.running && route.mode.uppercase() != "NONE",
+                        active = route.running && route.mode.uppercase() != "NONE" && route.ip != null,
                         pulsing = route.rotating || ui.infiniteBusy,
                     )
                     Spacer(Modifier.width(8.dp))
@@ -223,6 +228,12 @@ fun InfiniteSheet(vm: AppViewModel) {
                 InfoRow("Exit IP", route.ip ?: "not checked yet", mono = true)
                 InfoRow("Auto-rotate", if (route.auto) "armed" else "off")
                 InfoRow("Engine link", if (route.engine) "connected" else "offline")
+                // A route that has no address must say why without a trip into
+                // the verbose rows: this is the sentence the phone's notification
+                // carried and the card did not.
+                if (route.note.isNotBlank() && (ui.infiniteVerbose || route.ip == null)) {
+                    InfoRow("Last step", route.note)
+                }
                 if (ui.infiniteVerbose) {
                     InfoRow("Tunnel", if (route.warpReady) "wireproxy ready" else "not in this build")
                     InfoRow("Auto route", if (route.autoRoute) "Auto picked it" else "picked by name")
@@ -232,7 +243,6 @@ fun InfiniteSheet(vm: AppViewModel) {
                             "total ${Fmt.tokens(route.tokens.allTime.total)} - this IP ${Fmt.tokens(route.tokens.ipTokens.total)}",
                         )
                     }
-                    if (route.note.isNotBlank()) InfoRow("Last step", route.note)
                     route.detail?.let { InfoRow("Detail", it) }
                 }
             }

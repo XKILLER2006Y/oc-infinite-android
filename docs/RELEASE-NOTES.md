@@ -1,3 +1,51 @@
+# OC Infinite 1.9.4 - a mode is not a route
+
+1.9.3 shipped the engine that refuses to lie: a switch that answers without an
+exit address is probed, and a failure keeps its reason. The first tap on real
+hardware showed the app still lying on top of it.
+
+Tapping **WARP** on the OnePlus recorded three `WARP ok:false` rows and this note
+in the daemon:
+
+> The WARP tunnel stopped as soon as it started: Interface state was Down,
+> requested Up, now Down / permission denied
+
+The card read `WARP connected` next to `Exit IP: not checked yet` for the next
+two minutes. The engine had done its job. The sentence on the screen was written
+from the mode alone.
+
+## The headline reads the address, not the mode
+
+`routeHeadline` returned `"<mode> connected"` for any mode that was not `NONE`.
+It now needs an address to say connected, and otherwise says what it knows:
+
+| State | Headline |
+|---|---|
+| no address, a reason recorded | `WARP did not answer` |
+| no address, nothing recorded yet | `WARP: checking the exit` |
+| address present | `WARP connected` |
+
+The status dot follows the same rule, so a route that carries nothing no longer
+gets a green light.
+
+## The reason is on the card, not behind a toggle
+
+**Last step** used to be one of the verbose rows. It now shows whenever the route
+has no address, verbose or not, because that is exactly the moment a person needs
+it. The row carries the daemon's own sentence, which is what `Copy diagnostics`
+has carried since 1.9.2.
+
+## WARP's actual failure is now on the record
+
+The note above is the first time the phone said why instead of `not checked yet`.
+It is not a network condition: the userspace WireGuard interface is refused
+(`Interface state was Down, requested Up, now Down / permission denied`). That is
+the engine's tunnel code on Android 17, not the route list and not the APK, and
+it is the next engine tag's problem rather than something this release can
+pretend to fix.
+
+---
+
 # OC Infinite 1.9.3 - the route engine stops shrugging
 
 The 1.9.1 pass on the phone produced two route findings that the app could not
