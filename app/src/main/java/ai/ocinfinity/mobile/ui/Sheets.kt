@@ -356,7 +356,7 @@ fun InfiniteSheet(vm: AppViewModel) {
                     text = "Stop",
                     modifier = Modifier.weight(0.6f),
                     minHeight = 48,
-                    enabled = !ui.infiniteBusy,
+                    enabled = ui.infiniteBusy || route.rotating || route.recovering,
                 ) { vm.infiniteStop() }
             }
             if (ui.infiniteBusy) {

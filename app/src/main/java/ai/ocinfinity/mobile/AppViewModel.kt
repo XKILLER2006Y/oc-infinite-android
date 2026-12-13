@@ -1356,9 +1356,13 @@ class AppViewModel @JvmOverloads constructor(
         }
     }
 
-    /** Stops a rotation or a switch that is taking too long. */
+    /**
+     * Stops a rotation or a switch that is taking too long. This is the one
+     * control that has to work *while* an action runs — the daemon's own budget
+     * is 240 s, and `/stop` cancels the rotation and force-releases the lock —
+     * so it does not return early on the busy flag the way the others do.
+     */
     fun infiniteStop() {
-        if (ui.infiniteBusy) return
         ui = ui.copy(infiniteBusy = true)
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
