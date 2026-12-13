@@ -425,6 +425,23 @@ fun InfiniteSheet(vm: AppViewModel) {
                 ) {
                     Text(if (route.burned == 1) "Forget 1 used address" else "Forget ${route.burned} used addresses")
                 }
+
+                Spacer(Modifier.height(12.dp))
+                SectionLabel("defaults")
+                Text(
+                    text = "Puts back the free proxy list, turns Auto-rotate on and Fast mode off. The route, the SOCKS list and the change-IP URL stay.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    lineHeight = 18.sp,
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { vm.infiniteRestoreDefaults() },
+                    shape = RoundedCornerShape(14.dp),
+                    enabled = !ui.infiniteBusy,
+                ) {
+                    Text("Restore defaults")
+                }
             }
         }
 

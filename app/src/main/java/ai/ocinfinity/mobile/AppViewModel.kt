@@ -1350,6 +1350,21 @@ class AppViewModel @JvmOverloads constructor(
         }
     }
 
+    /**
+     * Puts the tuning back the way the desktop's Restore defaults does: the free
+     * proxy list, Auto-rotate on, Fast mode off. The route, the SOCKS list and
+     * the change-IP URL are the person's own and stay.
+     */
+    fun infiniteRestoreDefaults() = setInfiniteOptions(
+        JSONObject()
+            .put("auto", true)
+            .put("country", "")
+            .put("custom", "")
+            .put("fast", false)
+            .put("rotateForever", false)
+            .put("autoResumeGoal", false),
+    )
+
     fun reconnect() {
         startStream()
         measureLatency()
