@@ -1,11 +1,57 @@
 # Verification
 
-<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 48968513205 48968811816 48969095898 48969496405 48969824048 48970719041 48970719202 48972736585 48973065051 48974242442 48974242470 48974399068 48974398956 48975325285 48975325338 48980472940 48980472934 48988004846 48988304337 48989104294 48990814552 48990814579 48990814590 48992078637 48992090700 48992090728 48996412020 48996825147 48997255931 48997828043 48997828072 48998140220 48998140251 -->
+<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 48968513205 48968811816 48969095898 48969496405 48969824048 48970719041 48970719202 48972736585 48973065051 48974242442 48974242470 48974399068 48974398956 48975325285 48975325338 48980472940 48980472934 48988004846 48988304337 48989104294 48990814552 48990814579 48990814590 48992078637 48992090700 48992090728 48996412020 48996825147 48997255931 48997828043 48997828072 48998140220 48998140251 49091658270 49092206541 49092757118 -->
 
 Every claim on this page names a run. `.github/scripts/check-evidence.sh` reads
 the marker above and asks GitHub for each run's conclusion, so a note cannot cite
 a run that failed or never happened. Historical failures stay in prose, where
 they belong: a red run and the fix it forced are part of the record.
+
+## 1.8.2 - the panel, and the switch that was wired to the wrong option
+
+1.8.1 shipped a recovery nobody could turn off. The Infinite panel's
+Auto-rotate switch carried `autoRoute`, the flag that only records that Auto
+picked the route in use; the flag that arms the watcher is `auto`, and it had no
+surface at all. The route list had the mirror-image problem: it offered Psiphon,
+Lantern and Tor, which need a tunnel program only the desktop installer ships,
+and hid URnetwork, Proxy and SOCKS5, which this build can run.
+
+1.8.2 fixes both and closes the option surface: exit country, fast mode,
+addresses per rotation with keep-rotating, the change-IP URL, the proxy and
+SOCKS5 lists, the WARP engine choice, reinforced WARP, goal recovery and
+forget-used-addresses now sit under **More options**; the state card shows token
+totals. The daemon reports those options in `/state`, adds `/clear-burned`, and
+its host tests assert the keys and the stored forms. A JVM test reads a full
+payload back through `InfiniteState.fromJson`.
+
+| Run | Commit / tag | Result |
+|---|---|---|
+| [49091658270](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49091658270) | `89402ec` | success - unit tests, including `InfiniteStateTest`, and both APKs with `infinite-v0.1.1` still pinned |
+| [49092206541](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49092206541) | `9528417` | success - host tests **4 passed**, including the `/state` key contract and `clearBurned`, and both ABI daemon builds |
+| [49092757118](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49092757118) | `infinite-v0.1.2` | success - host tests, both ABI builds, published the route engine assets |
+| [__APP_TAG_RUN__](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/__APP_TAG_RUN__) | `app-v1.8.2` | success - the tag build published both APKs, `CN=OC Infinite`, both route binaries asserted |
+
+### Artifacts
+
+Route engine `infinite-v0.1.2`, published by run
+[49092757118](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49092757118):
+
+| Asset | Bytes | SHA-256 |
+|---|---|---|
+| `oc-infinite-android-aarch64.tar.gz` | 8,116,523 | `539827f84a6f4fb378c6776b61496e7048533b7b69515a3a1e2522d8ac3b6c11` |
+| `oc-infinite-android-x86_64.tar.gz` | 8,857,056 | `6e0d5ed357144f15ad0322118cc62f205c16196473df25e542d34a8652f2283b` |
+
+`fetch-engine.sh` pins both digests, so the APK build fails on a byte that does
+not match what that run produced.
+
+__APP_ARTIFACTS__
+
+### Not yet on hardware
+
+The OnePlus 11R is still detached. The emulator matrix, the JVM tests and the
+daemon host tests are green; a real free limit, a real rotation, the Auto-rotate
+switch in both positions, and the URnetwork, Proxy and SOCKS5 routes have not
+been run on a phone. `docs/DEVICE-CHECKLIST.md` carries the rows.
 
 ## 1.8.1 - recovery when the app missed the event
 

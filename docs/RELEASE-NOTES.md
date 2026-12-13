@@ -65,7 +65,7 @@ answer.
 ## What is pinned
 
 - route engine release `infinite-v0.1.2`
-  (arm64 `__ARM64_SHA__`, x86_64 `__X86_64_SHA__`)
+  (arm64 `539827f84a6f4fb378c6776b61496e7048533b7b69515a3a1e2522d8ac3b6c11`, x86_64 `6e0d5ed357144f15ad0322118cc62f205c16196473df25e542d34a8652f2283b`)
 - `infinite-core` at commit `d73724065723d054428375c37ca5acfce412f0b2`
 
 Package `1.8.2`, versionCode 12. Install over 1.8.1; the signing key is
