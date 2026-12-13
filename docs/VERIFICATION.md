@@ -1,11 +1,67 @@
 # Verification
 
-<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 48968513205 48968811816 48969095898 48969496405 48969824048 48970719041 48970719202 48972736585 48973065051 48974242442 48974242470 48974399068 48974398956 48975325285 48975325338 48980472940 48980472934 48988004846 48988304337 48989104294 48990814552 48990814579 48990814590 48992078637 48992090700 48992090728 48996412020 48996825147 48997255931 48997828043 48997828072 48998140220 48998140251 49091658270 49092206541 49092757118 49093694120 49093697934 49095566862 49096272382 49096805985 49097585140 49097587789 49100585943 49100941899 49101477297 49101837997 49101838121 49102520784 49102520747 49103408173 49103785463 49103785527 49103782510 -->
+<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 48968513205 48968811816 48969095898 48969496405 48969824048 48970719041 48970719202 48972736585 48973065051 48974242442 48974242470 48974399068 48974398956 48975325285 48975325338 48980472940 48980472934 48988004846 48988304337 48989104294 48990814552 48990814579 48990814590 48992078637 48992090700 48992090728 48996412020 48996825147 48997255931 48997828043 48997828072 48998140220 48998140251 49091658270 49092206541 49092757118 49093694120 49093697934 49095566862 49096272382 49096805985 49097585140 49097587789 49100585943 49100941899 49101477297 49101837997 49101838121 49102520784 49102520747 49103408173 49103785463 49103785527 49103782510 49124355781 49125401035 49125400940 49126468288 49126468304 -->
 
 Every claim on this page names a run. `.github/scripts/check-evidence.sh` reads
 the marker above and asks GitHub for each run's conclusion, so a note cannot cite
 a run that failed or never happened. Historical failures stay in prose, where
 they belong: a red run and the fix it forced are part of the record.
+
+## 1.9.2 - the hardware pass pays for itself
+
+1.9.1 was the first build with the route engine to run on a phone. It worked
+(the panel, URnetwork, a real free-limit rotation and resume, the tile, the
+notification action) and it had four defects that no emulator row was going to
+show. This release is those four, and nothing else.
+
+| Fix | What went wrong on the phone |
+|---|---|
+| Diagnostics off the UI thread | `Copy diagnostics` ran the daemon HTTP call on the click thread, so the bundle was `NetworkOnMainThreadException`. It is a suspend call on `Dispatchers.IO` now, and a view-model function owns the clipboard write |
+| The setup page asks for state | `openSetup()` refreshed the tunnel rows and never the daemon, so the page read `Route engine: missing` with the daemon up |
+| `Use Auto` sets the mode | Auto-rotate took the busy flag, and the `setInfiniteMode` behind it returned at its guard on the same thread. Both calls run in one coroutine now, and the panel opens so the route is visible while it connects |
+| Stop while busy | The button was disabled whenever the panel was busy, which is exactly when a 240-second switch needs cancelling |
+
+The phone run also produced two route findings that this release does not
+pretend to fix: WARP does not connect on that network (one switch recorded
+`WARP ok:false`, another reported `WARP connected` with no exit address), and a
+failed Auto switch leaves the engine on a direct connection while the daemon's
+`lines` stay empty, so the panel has no reason to show. Both are recorded in
+`docs/DEVICE-RESULTS.md` and both need the engine side, not this APK.
+
+| Run | Commit / tag | Result |
+|---|---|---|
+| [49124355781](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49124355781) | `d54f569` | success - the three page/thread fixes compile, unit tests pass, both APKs |
+| [49125401035](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49125401035) | `52d25d5` | success - adds the Stop fix; unit tests and both APKs |
+| [49125400940](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49125400940) | `52d25d5` | success - the emulator matrix (API 34 and API 36) |
+| [49126468288](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49126468288) | `app-v1.9.2` | success - the tag build published both APKs, `CN=OC Infinite`, route-engine digests verified |
+| [49126468304](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49126468304) | `app-v1.9.2` | **failure then success** - the first attempt reported 30/30 tests passed on API 36 and then a screenshot step failed: `adb logcat -d` exited 255. Rerun green; the failure is kept here because it happened |
+
+### Artifacts
+
+Route engine `infinite-v0.1.4` is unchanged; this release touches only the app.
+
+`app-v1.9.2`, published by run
+[49126468288](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49126468288):
+
+| Asset | Bytes | SHA-256 |
+|---|---|---|
+| `app-release.apk` (arm64-v8a) | 98,269,064 | `0b4df72e97551a3dbe2a8177e4433a8c785e3bc73f1cb5c2ac4dd421d319531f` |
+| `app-release-x86_64.apk` | 98,503,776 | `84e95f638aa0682c9b275caebbb9b925b75b88a7f6d20b7242d82b5d9cf7bbb0` |
+
+Package `1.9.2`, versionCode 16; certificate `CN=OC Infinite` (SHA-256
+`3aa6e85928f43d51c154c60a34ac07d3995abe3e2c5095e2be286f1745f856e8`), installed
+over 1.9.1 on the phone with `adb install -r`. The digest the phone installed is
+the digest GitHub reports for the asset, not a local rebuild.
+
+### On hardware
+
+Installed over 1.9.1 in place on the OnePlus 11R. The setup page read
+`Route engine | in this build`, and `Copy diagnostics` produced a 5,805-character
+bundle with `state`, `options`, `history`, `lines`, `agentsMd`, `paths`,
+`providers` and both log tails. **Stop** reported `enabled=true` during a live
+switch. URnetwork connected and rotated (`45.79.212.227` to `104.167.25.196`).
+WARP is still unconfirmed on that network. The rows are in
+[`DEVICE-RESULTS.md`](DEVICE-RESULTS.md).
 
 ## 1.9.1 - Change IP from the shade
 
@@ -71,12 +127,14 @@ it installs over 1.9.0 without an uninstall. `releases/latest` reports
 (`sha256:5cc6af7f…ed73` for arm64, `sha256:5a7c0255…4ea6` for x86_64), which is
 the server agreeing with the bytes rather than a note repeating itself.
 
-### Not yet on hardware
+### On hardware
 
-The tile and the notification action have never been tapped on a phone. They
-compile, the manifest declares them, the emulator matrix runs, and eight JVM
-tests pin their words - but the shade's collapsed layout at 200% font and a real
-rotation from a tile tap are recorded as owed in `docs/DEVICE-CHECKLIST.md`.
+The tile and the notification action were tapped on the OnePlus 11R on
+2026-12-13, and both ran a real `POST /new-ip`: `click-tile` added `20:20 failed`
+and `20:21 158.46.196.212` rows with no touch input, and tapping **New IP** in
+the shade added `20:22 failed`. The same pass found two page defects, which is
+what 1.9.2 is for. Every row, including the ones that were not run, is in
+[`DEVICE-RESULTS.md`](DEVICE-RESULTS.md).
 
 ## 1.9.0 - the desktop surfaces that fit in a phone
 

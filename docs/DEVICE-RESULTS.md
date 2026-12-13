@@ -50,24 +50,161 @@ a terminal defect. If a real swipe-IME commit ever reproduces it, the terminal
 input path deserves a stress test; the evidence for that would be a failing
 `PtyTest`-style test, not a screenshot.
 
-## 1.8.0 through 1.9.1 are not in this pass
+# OnePlus 11R - 1.9.1 on hardware
+
+The physical pass over the releases that never ran here: the route engine, the
+free-limit reset, the phone extras and the first-run page. Run on 2026-12-13
+against the published release, installed over the 1.7.1 that the earlier pass
+left on the phone.
+
+- Device: OnePlus 11R (CPH2487), Android 17 (SDK 37), arm64-v8a, serial `a9090b55`
+- APK: `app-v1.9.1` arm64, 98,267,184 B,
+  `5cc6af7f432849e897d5d479cda6d255b657110ad6a57d4529029b232406ed73`
+- Install path: `adb install -r` over 1.7.1, 4.8 s, `versionName=1.9.1`,
+  `versionCode=15`. No uninstall and no `pm clear`, so the app data from the
+  previous pass survived; this is the update path a person gets from the
+  release page.
+
+| Check | Result | Evidence |
+|---|---|---|
+| Update in place | PASS | `install -r` succeeded over 1.7.1; `versionName=1.9.1 versionCode=15`; the "Untitled session" from YESTERDAY still listed |
+| Cold start | PASS - **2,387 ms** | launch to the first `401` from `/api/info` through `adb forward tcp:4096`; app pid 23705, `liboc_infinite_exec.so` 26622 and `libnode_exec.so` 26664 alive |
+| Panel | PASS | route card, Engine link `connected`, 22 ms, engine `0.0.0-main-19`, PID 26664, stream `connected` |
+| First run | **FAIL - fixed in 1.9.2** | the page read `Route engine: missing` while the daemon was running: `openSetup()` never asked for state, so it rendered the defaults it started with |
+| Route diagnostics | **FAIL - fixed in 1.9.2** | Copy diagnostics handed back `{"ok":false,"message":"NetworkOnMainThreadException"}`: the daemon call ran on the click thread |
+| WARP | FAIL on this network | picking WARP left no exit address after 60 s and wrote `WARP failed` to Recent changes at 19:41 and 19:56; Auto could not hold it either |
+| URnetwork | PASS, then UNSTABLE | exit addresses changed across rotations: `50.116.42.138`, `193.25.215.69`, `66.117.134.103`, `158.46.196.212`; later attempts failed with `URnetwork answered with something unexpected` |
+| Auto | PARTIAL | the chip connected at 20:27 (`Auto ok`, `158.46.196.212`) and the panel read `Direct connection` by 20:31 - see the findings below |
+| New IP | PASS | the action ran and, with the URnetwork pool spent for this run, recorded `failed` instead of handing back an address already used |
+| Fix connection | PASS | toast `The route answers.` with the URnetwork route intact |
+| Free-limit recovery | PASS | a chat answered `Free usage limit reached` at 19:56; the watcher rotated (`19:57 Auto ok`), the exit address changed, and the same chat received `The free usage limit was hit. The IP has been changed and the limit is gone. Continue the previous request from where it stopped, without repeating completed work.` |
+| Auto-rotate off | PASS | switch off, panel `Auto-rotate off`; the next request stayed limited and the watcher did not rotate |
+| Change history | PASS | ten rows survived `am force-stop` and relaunch, times, modes, addresses and `ok`/`failed` intact |
+| Quick Settings tile | PASS | `cmd statusbar add-tile .../.InfiniteTileService`; tile visible in the panel; `click-tile` produced `20:20 failed` and `20:21 158.46.196.212` with no touch input |
+| Notification action | PASS | the engine notification expands to **New IP** and **Stop** with real PendingIntents; tapping **New IP** produced `20:22 failed`, and the notification carried the reason |
+| Provider lanes | PASS | `DeepAI installed / key none`, `OmniRoute installed / key none`, URL `default` |
+| Auto JB | PASS | the sheet toggles to `On: every request carries it`, presets `Default` and `example` listed, the example loads its 341 characters |
+| Tunnel apps | PASS | `No tunnel app found`, `Orbot not running`, `System VPN off`: the phone has no Orbot and no VPN app, and the rows say that rather than guessing |
+| Health pass | NOT OBSERVED | it leaves no trace the release APK can show; its effect is the Auto finding below, read after the fact |
+| Proxy and SOCKS5 routes | NOT RUN | no proxy or SOCKS5 server was entered |
+| Download a list | NOT RUN | needs a list URL; not exercised |
+| Tor through Orbot | NOT RUN | Orbot is not installed on this phone |
+| Psiphon, Lantern, Mullvad, Windscribe rows | NOT RUN | none of those apps is installed |
+| Battery per hour | NOT MEASURED | the phone was USB-powered for the whole run |
+| Storage growth | NOT MEASURED | the release is non-debuggable, so private storage is not readable over adb |
+
+## What the pass found
+
+Four app defects, all fixed in 1.9.2:
+
+1. **Copy diagnostics ran a network call on the UI thread.** The bundle's body
+   was Android's `NetworkOnMainThreadException`, not the route state. Fixed by
+   making the fetch a suspend call on `Dispatchers.IO` and copying the result
+   afterwards.
+2. **The first-run page never asked the route engine anything.** `openSetup()`
+   refreshed the tunnel rows but not the daemon state, so `Route engine` read
+   `missing` on a phone whose daemon had been up for minutes. Fixed by
+   refreshing on open and keeping the page live while it is open.
+3. **`Use Auto` armed Auto-rotate and never set the mode.** `setInfiniteAutoRotate`
+   takes the panel's busy flag; the `setInfiniteMode` that followed returned at
+   its guard on the same thread. Fixed by running both daemon calls in one
+   coroutine, and the panel now opens so the route is visible while it connects.
+4. **Stop was disabled while an action ran.** The daemon budgets a switch at
+   240 s and `/stop` exists to cancel it, but the button was greyed out exactly
+   then and the view model returned early on its own busy flag. Fixed in both.
+
+Two route findings on this network, recorded for the next engine tag:
+
+- **WARP does not connect here.** Every attempt ended `WARP failed` with no exit
+  address. This is the built-in tunnel rather than a child process, and the same
+  binary is what the emulator suite installs, so the evidence points at the
+  network rather than the build. The fixed diagnostics now carries the daemon's
+  `warp` block and its status lines, which is what the next attempt needs.
+- **Auto reaches a route and then falls back to direct.** The chip was tapped at
+  20:26, the switch completed at 20:27 (`Auto ok`, `158.46.196.212`), and by
+  20:31 the panel read `Direct connection` / `Mode None` with no new history
+  row. Auto-rotate was off, so the daemon's health pass owned the route; it
+  probes the exit, and its repair path ends at `NONE` without recording why.
+  The URnetwork relay itself answered `URnetwork answered with something
+  unexpected` at 20:22, which is the most likely reason both attempts ended
+  where they did. The panel is honest about the state; it is the silence about
+  the reason that should go.
+
+## What the screenshots show
+
+- `evidence/oneplus-11r-191/first-run.png` - the first-run page as 1.9.1 drew
+  it: `Route engine: missing`, on a phone whose daemon had been up for minutes.
+- `evidence/oneplus-11r-191/panel.png` - the panel with `URnetwork connected`,
+  the exit address, the mode chips and the Auto JB / Provider lanes buttons.
+- `evidence/oneplus-11r-191/quick-settings.png` - the `Change IP` tile in the
+  Quick Settings panel.
+- `evidence/oneplus-11r-191/notification-actions.png` - the expanded engine
+  notification: **New IP** and **Stop**, and the line that names the failure
+  (`URnetwork answered with something unexpected`).
+
+## Could 1.9.1 have been caught before the phone?
+
+The two page defects, yes: they are view-model state bugs, and a test that
+asserts the setup page's rows come from a refreshed state would have failed on
+1.9.1. The diagnostics one is a main-thread network call, which a lint rule
+would flag. None of the current 179 unit tests touches a view-model thread; the
+device matrix does not open these sheets. That is the gap to close, and it is
+written down rather than fixed in a hurry.
+
+## Not run on this release
+
+Proxy and SOCKS5 need a server, Download a list needs a list URL, Tor needs
+Orbot and the four desktop programs need their apps. Battery and storage need a
+discharged phone and a debuggable build. Each row says NOT RUN or NOT MEASURED
+above rather than borrowing the emulator's result.
+
+## Earlier releases in this pass
+
+# OnePlus 11R - 1.9.2 on hardware
+
+The same phone, the release that carries the four fixes above, installed over
+1.9.1 with `adb install -r` (no uninstall, no `pm clear`).
+
+- APK: `app-v1.9.2` arm64, 98,269,064 B,
+  `0b4df72e97551a3dbe2a8177e4433a8c785e3bc73f1cb5c2ac4dd421d319531f`, which is
+  the digest GitHub reports for the published asset
+- Installed over 1.9.1 in place; `versionName=1.9.2`, `versionCode=16`
+
+| Check | Result | Evidence |
+|---|---|---|
+| Update in place | PASS | install succeeded over 1.9.1; `versionCode=16 versionName=1.9.2`; the session list and the Auto JB choice survived |
+| Setup page shows the engine | **PASS (was FAIL)** | opened from the panel's **Set up**: `Route engine | in this build`, where 1.9.1 read `missing` on the same phone |
+| Copy diagnostics | **PASS (was FAIL)** | the clipboard held a 5,805-character bundle: `state`, `options`, `history`, `lines`, `agentsMd`, `paths`, `providers`, then both log tails. No `NetworkOnMainThreadException` |
+| Stop while busy | PASS as far as it goes | during a live mode switch the **Stop** node reports `enabled=true`; on 1.9.1 the same node was disabled whenever the panel was busy. Both actions tried here returned inside a second, so the cancel itself was not observed |
+| WARP on 1.9.2 | still not confirmed | one switch recorded `WARP ok:false` and the daemon wrote `NONE ok:true` 19.5 s later; a second reported `WARP connected` with `Exit IP: not checked yet` and held there until the route was changed. Two different endings, no verified exit address either time |
+| URnetwork on 1.9.2 | PASS | connected on `45.79.212.227`, then a **New IP** rotation moved it to `104.167.25.196` with the engine link still `connected` |
+
+What the bundle added to the 1.9.1 findings:
+
+- `state.warp` is `true`: the APK's built-in tunnel reports itself available, so
+  the WARP failures are not a missing member.
+- `lines` is `[]` at rest. The daemon keeps no status line to show after the
+  fact, which is why the panel's **Last step** row was empty during the Auto
+  fallback and only the notification carried the reason at the moment it
+  happened.
+- `agentsMd.enabled` is `true` with `active: "repo:example"` after the update:
+  Auto JB is owned by the daemon and survives an app upgrade.
+
+The phone was left on URnetwork with the engine connected, which is the state a
+person would want it in.
+
+## 1.8.0 through 1.9.0 are not in this pass
 
 1.8.0 adds the route engine (WARP, the proxy gate, IP rotation, free-limit
 recovery), 1.8.1 adds the recovery path for a limit the app missed, 1.8.2
 exposes the desktop's controls and moves Auto-rotate onto the switch that arms
 recovery, 1.8.3 adds the connection doctor, the change history and a proxy list
-downloaded from a URL, 1.9.0 adds Auto JB with its presets, the free provider
-lanes, route diagnostics, the first-run page, the desktop's health pass and the
-phone's tunnel-app rows, and 1.9.1 adds the Quick Settings tile and the
-notification's **New IP** action. None of that existed when the phone was last
-attached, so this page does not cover it and no row above should be read as
-covering it. The first things to run when the phone is back are the checklist
-rows **Route rotation**, **Limit after a freeze**, **Auto-rotate off**, **Proxy
-and SOCKS5**, **URnetwork**, **Fix connection**, **Download a list**, **Change
-history**, **Auto JB**, **Provider lanes**, **Route diagnostics**, **First run**,
-**Health pass**, **Tunnel apps**, **Quick Settings tile** and **Notification
-action**; until they are recorded here, those releases are emulator- and
-host-tested only.
+downloaded from a URL, and 1.9.0 adds Auto JB with its presets, the free
+provider lanes, route diagnostics, the first-run page, the desktop's health pass
+and the phone's tunnel-app rows. The 1.9.1 binary that ran here carries all of
+it, so the rows above exercise that work; what they cannot do is attribute a
+defect to the release that introduced it, which is why every fix in that table
+is named against 1.9.2, the version that repairs it.
 
 ## What this does and does not claim
 

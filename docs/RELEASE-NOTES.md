@@ -1,3 +1,56 @@
+# OC Infinite 1.9.2 - the hardware pass pays for itself
+
+1.9.1 was the first build of the route engine to run on a phone. It worked: the
+panel read the daemon, URnetwork changed the exit address, a real free-limit
+answer rotated the address and resumed the same chat, the tile and the
+notification action both fired. It also had four defects that no emulator row
+was going to show, and this release fixes them.
+
+## Copy diagnostics actually copied an exception
+
+The bundle is fetched from the daemon over HTTP. 1.9.1 did that on the click
+thread, so Android answered with `NetworkOnMainThreadException` and that was the
+text on the clipboard. The fetch now runs on `Dispatchers.IO`, and the clipboard
+write follows it. The bundle is unchanged: state, options, change history, the
+daemon's status lines, both provider lanes and the tails of both logs.
+
+That matters beyond the bug: the status lines are the daemon's own account of
+what a failed rotation did, which is what the next engine fix needs.
+
+## The first-run page shows the engine it has
+
+The page said `Route engine: missing` while the daemon was running, because
+opening it refreshed the tunnel rows and never asked the daemon for state. It
+now refreshes on open and keeps refreshing while it is open, so the row reports
+what is there.
+
+## Use Auto sets Auto
+
+`Use Auto` armed Auto-rotate, which takes the panel's busy flag, and the
+`setInfiniteMode("AUTO")` that followed returned at its own guard: the mode was
+never set. Both daemon calls now run in one coroutine, and the panel opens so
+the route is visible while it connects. A failed switch says what the daemon
+said instead of a cheerful message.
+
+## Stop works while something is happening
+
+The daemon budgets a mode switch or a rotation at 240 seconds, and `/stop`
+cancels it and releases the lock. 1.9.1 greyed the button out whenever the panel
+was busy and returned early in the view model, so the one control that exists to
+interrupt a slow action was unavailable for exactly that long. It is enabled
+while busy or while the daemon reports rotating or recovering.
+
+## What is still true on this phone
+
+WARP does not connect on this network: every attempt recorded `WARP failed` with
+no exit address, and Auto could not hold it. URnetwork connects and then the
+relay answers something unexpected, which leaves the engine on a direct
+connection. Both are network-side as far as this pass can tell, the panel and the
+notification name the reason, and the next engine tag gets the diagnostics that
+say more. The device page records every row, including the ones that were not
+run.
+
+---
 # OC Infinite 1.9.1 - Change IP from the shade
 
 1.9.0 copied the desktop's Infinite panel onto the phone. This release puts the
