@@ -101,18 +101,6 @@ fn fix_is_a_route_change(mode: &str) -> bool {
     !mode.eq_ignore_ascii_case("NONE")
 }
 
-/// A phone without root refuses the tunnel's network bind, and the tunnel's own
-/// words (`Unable to update bind: permission denied`) do not tell a person what
-/// to do about it. The engine keeps the truth and attaches the next step.
-fn explain_warp_failure(mode: &str, message: &str) -> String {
-    if mode.eq_ignore_ascii_case("WARP") && message.contains("permission denied") {
-        return format!(
-            "WARP needs root on this phone: Android refuses the tunnel's network bind to an app (permission denied). Grant this app root, or pick another route. The tunnel said: {message}"
-        );
-    }
-    message.to_string()
-}
-
 // ---------------- files the app also reads ----------------
 
 fn ensure_curl_shim(home: &Path) -> std::io::Result<()> {
@@ -598,19 +586,19 @@ fn dispatch(mut req: tiny_http::Request, ctx: &Ctx) {
                         });
                     } else {
                         let raw = v["message"].as_str().unwrap_or("").to_string();
-                        let message = explain_warp_failure(
-                            &mode,
-                            if raw.is_empty() { "the route did not come up" } else { &raw },
-                        );
+                        let message = if raw.is_empty() {
+                            "the route did not come up".to_string()
+                        } else {
+                            raw
+                        };
                         v["message"] = json!(message.clone());
                         note(StatusEvent { message, ..StatusEvent::default() });
                     }
                     send(req, 200, v)
                 }
                 Ok(Err(e)) => {
-                    let message = explain_warp_failure(&mode, &e);
-                    note(StatusEvent { message: message.clone(), ..StatusEvent::default() });
-                    send(req, 200, json!({ "ok": false, "message": message }))
+                    note(StatusEvent { message: e.clone(), ..StatusEvent::default() });
+                    send(req, 200, json!({ "ok": false, "message": e }))
                 }
                 Err(_) => {
                     let message = "the switch took too long and was released";
@@ -1451,24 +1439,6 @@ mod tests {
         assert!(fix_is_a_route_change("WARP"));
         assert!(fix_is_a_route_change("AUTO"));
         assert!(fix_is_a_route_change("URNETWORK"));
-    }
-
-    #[test]
-    fn a_root_only_tunnel_failure_says_what_to_do() {
-        let raw = "The WARP tunnel stopped as soon as it started: Unable to update bind: permission denied";
-        let said = explain_warp_failure("WARP", raw);
-        assert!(said.contains("needs root"), "the next step is missing: {said}");
-        assert!(said.contains(raw), "the tunnel's own words were dropped: {said}");
-        assert_eq!(
-            explain_warp_failure("URNETWORK", raw),
-            raw,
-            "another mode's failure was rewritten as a root problem"
-        );
-        assert_eq!(
-            explain_warp_failure("WARP", "the endpoint did not answer"),
-            "the endpoint did not answer",
-            "a WARP failure that is not a bind problem was rewritten"
-        );
     }
 
     #[test]

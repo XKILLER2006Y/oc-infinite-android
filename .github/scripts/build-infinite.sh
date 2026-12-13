@@ -73,10 +73,29 @@ cargo build --release --manifest-path "$root/native/oc-infinite/Cargo.toml" --ta
 built="$CARGO_TARGET_DIR/$target/release/oc-infinite"
 [ -f "$built" ] || { echo "daemon did not build" >&2; exit 1; }
 
-echo "=== wireproxy (linux/$goarch) ==="
+echo "=== wireproxy (android/$goarch) ==="
 (
   cd "$wireproxy_src"
-  CGO_ENABLED=0 GOOS=linux GOARCH="$goarch" \
+  # GOOS=android, not linux. The device package's sticky-socket listener starts a
+  # NETLINK_ROUTE socket, and Android's untrusted_app may not bind one: under
+  # linux the tunnel dies at startup with "Unable to update bind: permission
+  # denied", under android the listener is compiled out.
+  gate="$CARGO_TARGET_DIR/wireproxy-$arch.gate"
+  CGO_ENABLED=0 GOOS=android GOARCH="$goarch" \
+    go build -trimpath -o "$gate" ./cmd/wireproxy
+  # go list says sticky_linux.go is in scope; the linker says it is not. The
+  # binary is the truth, so the gate reads the binary.
+  if ! symbols="$(go tool nm "$gate")"; then
+    echo "wireproxy: go tool nm failed; cannot prove the android build is clean" >&2
+    exit 1
+  fi
+  if printf '%s\n' "$symbols" | grep -q createNetlinkRouteSocket; then
+    echo "wireproxy: wg-go's netlink route listener survived the android build;" >&2
+    echo "the tunnel would fail with 'permission denied'. Upstream changed." >&2
+    exit 1
+  fi
+  rm -f "$gate"
+  CGO_ENABLED=0 GOOS=android GOARCH="$goarch" \
     go build -trimpath -ldflags "-s -w -buildid=" -o "$CARGO_TARGET_DIR/wireproxy-$arch" ./cmd/wireproxy
 )
 
