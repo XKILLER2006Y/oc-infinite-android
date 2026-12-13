@@ -147,6 +147,25 @@ and `/state` carries the list. The daemon keeps it rather than the app because
 Android can kill the app between a rotation and the next launch, and the daemon
 is the party that performs the change.
 
+### Outside the app
+
+Two surfaces reach the route engine without opening it:
+
+- **Quick Settings tile** (`InfiniteTileService`, "Change IP"): reads `/state` on
+  `onStartListening`, shows the mode and exit address (or that a rotation or a
+  recovery is in flight), and runs `POST /new-ip` on a tap on a worker thread.
+  It never starts the daemon: `EngineService` is the supervisor, and a tile that
+  spawned a process would leave one nothing watches.
+- **The engine notification's New IP action**: the same call, handled by
+  `EngineService`, which puts what answered into the notification body for ten
+  seconds. When the service is not supervising an engine it still does the work,
+  leaves a low-importance **Route** notification and stops.
+
+Both go through `InfiniteActions`, which is a pure function of `/state` for the
+words it shows, so a build with no route engine says so instead of looking
+ready. There is no home-screen widget on purpose: it could only redraw while a
+process is alive, and this app's state lives in a daemon that stops with it.
+
 ## The curl shim
 
 `infinite-core` checks the exit IP by running `curl`. Android has no curl, so

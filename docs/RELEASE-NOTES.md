@@ -1,3 +1,71 @@
+# OC Infinite 1.9.1 - Change IP from the shade
+
+1.9.0 copied the desktop's Infinite panel onto the phone. This release puts the
+one button a person reaches for while another app is in front where Android
+keeps those buttons: the Quick Settings shade, and the engine's own
+notification.
+
+## The tile
+
+Pull down, tap **Change IP**, and the route engine runs the same `POST /new-ip`
+the panel runs. The tile reads `/state` on every pull-down, so its subtitle is
+the mode and the exit address, or "Changing the address" while a rotation is in
+flight, or "Recovering a limit" while the watcher owns the route.
+
+It is deliberately a view, not a supervisor. A build whose route engine is
+missing says "No route engine in this build"; one whose engine is stopped says
+"Open the app to start it". A tile that spawned a process would leave a daemon
+nothing watches, so the tile never starts one - the foreground service already
+does that every 30 seconds.
+
+## The notification action
+
+The engine's ongoing notification now carries **New IP** beside **Stop**. Tapping
+it runs the same call and then shows what answered in the notification body for
+ten seconds ("New address 198.51.100.7"), so the answer is visible without
+opening the app.
+
+If the action arrives when the service is not supervising an engine, it still
+does the work and leaves a low-importance **Route** notification with the answer,
+then stops: a started service must not outlive its job.
+
+## What keeps it honest
+
+`InfiniteActions` is the shared half - the two action ids, the words the tile
+shows for a given `/state`, and the sentence a daemon answer becomes. All of it
+is a pure function of JSON, so eight JVM tests pin it: a missing engine, a
+stopped engine, a rotation, a recovery, the mode/address line, and a refusal
+staying a refusal rather than being dressed as success.
+
+## What is not here, and why
+
+- **A home-screen widget** - a widget can only redraw while a process is alive,
+  and this app's state lives in a daemon that is stopped when the app is. A
+  widget would show a stale route and a stale address. The tile is refreshed by
+  the system on every pull-down, which is why it is the right surface for this.
+- **A launcher shortcut** - **Change IP** needs the panel's state to be worth a
+  long-press menu; the tile is two gestures fewer.
+
+## What is pinned
+
+- route engine release `infinite-v0.1.4`
+  (arm64 `90ce03cc49403f84a37a537a42d1216090da582719c71eee7466846a1b7e0eb6`,
+  x86_64 `d9ef5b52d3f36b6e23b8e736ce82f279f7236dce6351ac299720fb6ceace6461`)
+- `infinite-core` at commit `d73724065723d054428375c37ca5acfce412f0b2`
+
+Package `1.9.1`, versionCode 15. Install over 1.9.0; the signing key is unchanged
+and no uninstall is needed.
+
+## Not hardware-verified
+
+The tile and the notification action have never been tapped on a phone: the
+OnePlus 11R is detached. They compile, the manifest declares them and the eight
+JVM tests pin their words, but the tile's behaviour at 200% font, in the shade's
+collapsed layout, and against a real rotation is recorded in
+`docs/DEVICE-CHECKLIST.md` as owed.
+
+---
+
 # OC Infinite 1.9.0 - the desktop surfaces that fit in a phone
 
 1.8.3 closed the gap around the route itself. This release copies the rest of
