@@ -50,12 +50,12 @@ and kept in `Prefs.infiniteToken`.
 | --- | --- | --- |
 | GET | `/health` | daemon up, `gate` says the proxy port is bound |
 | GET | `/state` | mode, exit IP, `auto`/`autoRoute`, the saved options, token totals, rotating, note |
-| POST | `/mode` | `{"mode":"AUTO\|WARP\|URNETWORK\|PROXY\|SOCKS\|NONE"}` |
-| POST | `/new-ip` | rotate the route in use and test the new address |
+| POST | `/mode` | `{"mode":"AUTO\|WARP\|URNETWORK\|PROXY\|SOCKS\|NONE"}`; a route that answers without an exit address is probed, and a probe that fails turns the switch into a failure |
+| POST | `/new-ip` | rotate the route in use and test the new address; a failure leaves its reason in `note` |
 | POST | `/recover` | `{"sessionID":"..."}` - hand a chat that stopped on the free limit to the watcher |
 | POST | `/options` | merge keys into `infinite.json` (`auto`, `fast`, `attempts`, `country`, `custom`, `socks`, `rotateUrl`, `warpEngine`, `warpStable`, `rotateForever`, `autoResumeGoal`) |
 | POST | `/clear-burned` | forget the addresses a rotation already used |
-| POST | `/fix` | the doctor: check the exit address, rebuild the route only when nothing answers |
+| POST | `/fix` | the doctor: check the exit address, rebuild the route only when nothing answers, and record it as a route change only when a route was in use |
 | POST | `/fetch-list` | `{"url":"https://..."}` - download a plain-text proxy list |
 | GET | `/agents-md` | Auto JB: whether it is on, the content, the presets, the file the engine reads |
 | POST | `/agents-md` | `{"action":"enabled\|content\|reset\|preset\|save\|delete"}` - every change answers the whole state |
@@ -72,6 +72,15 @@ empty proxy list, Auto-rotate looking off while it is armed).
 `auto` is the switch that arms recovery; the watcher refuses to rotate without
 it. `autoRoute` only records that Auto picked the route in use, which is why the
 panel shows it as the Auto chip rather than as a toggle.
+
+Every action that fails says why. `/mode`, `/new-ip` and `/fix` write the reason
+into the daemon's `note` and into its status lines, so the panel's **Last step**
+row shows it immediately and `/diagnostics` still carries it after the fact.
+Two rules keep that honest: a switch that answers `ok` without an exit address is
+probed, and a probe that does not answer makes the switch a failure instead of a
+`connected` card next to `not checked yet`; and the doctor's probe only becomes a
+history entry when a route was in use, so a direct connection cannot masquerade
+as a route change.
 
 ### The routes this build can run
 

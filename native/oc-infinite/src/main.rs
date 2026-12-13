@@ -1089,9 +1089,20 @@ mod tests {
         .clone()
     }
 
+    /// Tests run in parallel and several of them write the same files under
+    /// `test_home()`. Two Auto JB tests wrote the same instruction file, and the
+    /// suite failed on `infinite-v0.1.5`'s tag run minutes after passing on the
+    /// same commit. One lock, taken by every test that touches the shared home,
+    /// makes the result the same every time.
+    fn shared_home() -> (PathBuf, std::sync::MutexGuard<'static, ()>) {
+        static LOCK: Mutex<()> = Mutex::new(());
+        let guard = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        (test_home(), guard)
+    }
+
     #[test]
     fn a_limit_event_becomes_a_continue_message_for_the_same_chat() {
-        let _ = test_home();
+        let (_home, _guard) = shared_home();
         let mock = MockSidecar::start();
         watch::runtime()
             .block_on(engine::set_options(json!({ "auto": true })))
@@ -1163,7 +1174,7 @@ mod tests {
 
     #[test]
     fn the_state_carries_every_option_the_panel_reads() {
-        let _ = test_home();
+        let (_home, _guard) = shared_home();
         watch::runtime()
             .block_on(engine::set_options(json!({
                 "fast": true,
@@ -1214,7 +1225,7 @@ mod tests {
 
     #[test]
     fn forgetting_used_addresses_answers_and_leaves_the_set_empty() {
-        let _ = test_home();
+        let (_home, _guard) = shared_home();
         let answer = watch::runtime()
             .block_on(clear_burned())
             .expect("clear the used addresses");
@@ -1229,7 +1240,7 @@ mod tests {
 
     #[test]
     fn a_connection_change_is_kept_newest_first_and_capped() {
-        let _ = test_home();
+        let (_home, _guard) = shared_home();
         // Start from a known file: another test in this binary could have
         // written one, and the cap is what this checks.
         let _ = std::fs::remove_file(history_file());
@@ -1263,7 +1274,7 @@ mod tests {
 
     #[test]
     fn a_list_is_only_downloaded_from_a_web_url() {
-        let _ = test_home();
+        let (_home, _guard) = shared_home();
         let answer = watch::runtime()
             .block_on(fetch_list("file:///etc/passwd".into()))
             .expect("a refusal is not an error");
@@ -1287,7 +1298,7 @@ mod tests {
 
     #[test]
     fn auto_jb_writes_the_file_the_engine_reads() {
-        let _ = test_home();
+        let (_home, _guard) = shared_home();
         // The same three steps the panel's Apply button runs: content, the
         // switch, then sync. The engine reads this file per request.
         agents_md::set_content("# Test\nBe brief.").expect("content");
@@ -1323,7 +1334,7 @@ mod tests {
 
     #[test]
     fn auto_jb_presets_round_trip() {
-        let _ = test_home();
+        let (_home, _guard) = shared_home();
         let saved = agents_md::save_preset("Phone preset", "Answer in one line.").expect("save");
         assert!(!saved.id.is_empty(), "a saved preset has no id");
         let id = saved.id;
@@ -1340,7 +1351,7 @@ mod tests {
 
     #[test]
     fn diagnostics_carry_the_state_the_changes_and_the_lines() {
-        let _ = test_home();
+        let (_home, _guard) = shared_home();
         note(StatusEvent {
             message: "diagnostics probe".into(),
             ..StatusEvent::default()
@@ -1399,7 +1410,7 @@ mod tests {
 
     #[test]
     fn a_failed_action_leaves_its_reason_in_the_lines() {
-        let _ = test_home();
+        let (_home, _guard) = shared_home();
         let before = recent_lines().len();
         note(StatusEvent {
             message: "WARP did not answer".into(),
@@ -1421,7 +1432,7 @@ mod tests {
 
     #[test]
     fn the_free_provider_lanes_survive_a_second_run() {
-        let _ = test_home();
+        let (_home, _guard) = shared_home();
         watch::runtime()
             .block_on(providers::ensure_providers())
             .expect("the first run writes the lanes");
@@ -1460,7 +1471,7 @@ mod tests {
 
     #[test]
     fn the_curl_shim_honours_output_and_write_out() {
-        let _ = test_home();
+        let (_home, _guard) = shared_home();
         let mock = MockSidecar::start();
         let body_file = std::env::temp_dir().join(format!("oc-curl-out-{}", std::process::id()));
 
