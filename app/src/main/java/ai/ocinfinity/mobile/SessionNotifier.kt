@@ -69,6 +69,39 @@ class SessionNotifier(private val context: Context) {
         runCatching { manager.cancelAll() }
     }
 
+    /**
+     * What a route action outside the app answered: the Quick Settings tile or
+     * the engine notification's **New IP**, run while no panel was open. Low
+     * importance and auto-cancelling: it is a receipt, not an alarm.
+     */
+    fun routeResult(text: String) {
+        val system = context.getSystemService(NotificationManager::class.java) ?: return
+        system.createNotificationChannel(
+            NotificationChannel(ROUTE, "Route", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "What Change IP or Fix connection answered"
+                setShowBadge(false)
+            },
+        )
+        if (!notificationsEnabled()) return
+        val open = PendingIntent.getActivity(
+            context,
+            ROUTE_ID,
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val notification = NotificationCompat.Builder(context, ROUTE)
+            .setSmallIcon(R.drawable.ic_route)
+            .setContentTitle("Route")
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+        runCatching { manager.notify(ROUTE_ID, notification) }
+    }
+
     private fun post(id: Int, channel: String, title: String, body: String, sessionID: String) {
         if (!notificationsEnabled()) return
         val open = PendingIntent.getActivity(
@@ -97,6 +130,8 @@ class SessionNotifier(private val context: Context) {
     companion object {
         private const val REPLIES = "session_replies"
         private const val PERMISSIONS = "session_permissions"
+        private const val ROUTE = "route_results"
+        private const val ROUTE_ID = 0x60000001
 
         fun replyID(sessionID: String): Int = 0x20000000 or (sessionID.hashCode() and 0x0FFFFFFF)
         fun permissionID(requestID: String): Int = 0x40000000 or (requestID.hashCode() and 0x0FFFFFFF)

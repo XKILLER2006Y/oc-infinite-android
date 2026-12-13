@@ -76,6 +76,20 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Runs the on-device OpenCode coding agent engine" />
         </service>
+
+        <!-- The desktop's Change IP as a Quick Settings tile. It reads the
+             daemon's state and runs the same call the panel runs; the
+             foreground service stays the daemon's supervisor. -->
+        <service
+            android:name=".InfiniteTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_route"
+            android:label="@string/tile_change_ip"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
     </application>
 
 </manifest>

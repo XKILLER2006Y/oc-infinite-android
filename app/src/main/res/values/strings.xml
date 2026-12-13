@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">OC Infinite</string>
+    <string name="tile_change_ip">Change IP</string>
 </resources>

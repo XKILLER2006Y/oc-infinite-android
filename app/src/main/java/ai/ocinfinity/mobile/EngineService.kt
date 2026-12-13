@@ -43,6 +43,15 @@ class EngineService : Service() {
     private var routeCheckInFlight = false
     private var lastPublished: String? = null
 
+    /** What the last route action answered; shown in the notification briefly. */
+    @Volatile
+    private var routeNote = ""
+
+    private val clearRouteNote = Runnable {
+        routeNote = ""
+        updateNotification(force = true)
+    }
+
     @Volatile
     private var statusText = "Starting"
 
@@ -88,6 +97,31 @@ class EngineService : Service() {
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
+        }
+
+        // Change IP and Fix from the notification (or a tile that routed here).
+        // When the engine is not being watched, do the work anyway and leave a
+        // receipt, then stop: this service is not a general-purpose worker.
+        InfiniteActions.parse(intent?.action)?.let { act ->
+            val context = applicationContext
+            val supervised = watching
+            worker.execute {
+                val text = runCatching { InfiniteActions.run(context, act) }
+                    .getOrElse { "The route engine did not answer" }
+                handler.post {
+                    if (supervised) {
+                        routeNote = text
+                        updateNotification(force = true)
+                        handler.removeCallbacks(clearRouteNote)
+                        handler.postDelayed(clearRouteNote, 10_000L)
+                    } else {
+                        notifier.stop()
+                        SessionNotifier(context).routeResult(text)
+                        stopSelf()
+                    }
+                }
+            }
+            return if (supervised) START_STICKY else START_NOT_STICKY
         }
 
         startInForeground()
@@ -169,9 +203,9 @@ class EngineService : Service() {
         }
     }
 
-    private fun updateNotification() {
+    private fun updateNotification(force: Boolean = false) {
         val text = statusText
-        if (text == lastPublished) return
+        if (!force && text == lastPublished) return
         lastPublished = text
         runCatching {
             getSystemService(NotificationManager::class.java)
@@ -192,14 +226,29 @@ class EngineService : Service() {
             Intent(this, EngineService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        val newIp = PendingIntent.getService(
+            this,
+            2,
+            Intent(this, EngineService::class.java).setAction(InfiniteActions.ACTION_NEW_IP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val note = routeNote
+        val detail = if (note.isNotBlank()) note else "127.0.0.1:${EngineRuntime.PORT} · $statusText"
         val builder = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_engine)
             .setContentTitle("OC Infinite engine")
-            .setContentText("127.0.0.1:${EngineRuntime.PORT} · $statusText")
+            .setContentText(detail)
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
+            .addAction(
+                Notification.Action.Builder(
+                    Icon.createWithResource(this, R.drawable.ic_route),
+                    "New IP",
+                    newIp,
+                ).build(),
+            )
             .addAction(
                 Notification.Action.Builder(
                     Icon.createWithResource(this, R.drawable.ic_stop),
@@ -207,6 +256,9 @@ class EngineService : Service() {
                     stop,
                 ).build(),
             )
+        if (note.isNotBlank()) {
+            builder.setStyle(Notification.BigTextStyle().bigText(note))
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
         }
