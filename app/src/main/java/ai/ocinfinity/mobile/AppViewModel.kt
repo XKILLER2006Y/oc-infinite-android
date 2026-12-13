@@ -1269,26 +1269,79 @@ class AppViewModel @JvmOverloads constructor(
     }
 
     /**
-     * Auto route: on a spent route the engine may move to the next one. Off
-     * keeps the route the person picked, which is what a specific pick implies.
+     * Auto-rotate: `auto` is the switch that arms the free-limit reset. The
+     * watcher refuses to rotate when it is off, so this — not `autoRoute`,
+     * which only records that Auto picked the route — is what the panel's
+     * switch must carry.
      */
-    fun setInfiniteAutoRoute(on: Boolean) {
-        setInfiniteOption("autoRoute", on)
-    }
+    fun setInfiniteAutoRotate(on: Boolean) = setInfiniteOptions(JSONObject().put("auto", on))
 
     /** Keep changing IPs until one answers instead of stopping after `attempts`. */
-    fun setInfiniteRotateForever(on: Boolean) {
-        setInfiniteOption("rotateForever", on)
-    }
+    fun setInfiniteRotateForever(on: Boolean) =
+        setInfiniteOptions(JSONObject().put("rotateForever", on))
 
-    private fun setInfiniteOption(key: String, on: Boolean) {
+    /** Sends "continue" as soon as the IP changes instead of probing it first. */
+    fun setInfiniteFast(on: Boolean) = setInfiniteOptions(JSONObject().put("fast", on))
+
+    /** Tighter WARP timings for Wi-Fi that drops the tunnel. */
+    fun setInfiniteWarpStable(on: Boolean) =
+        setInfiniteOptions(JSONObject().put("warpStable", on))
+
+    /** Resumes a `/goal` paused by the free limit after a rotation worked. */
+    fun setInfiniteAutoResumeGoal(on: Boolean) =
+        setInfiniteOptions(JSONObject().put("autoResumeGoal", on))
+
+    fun setInfiniteWarpEngine(engine: String) =
+        setInfiniteOptions(JSONObject().put("warpEngine", engine))
+
+    /** How many addresses one rotation tries before it reports. The daemon clamps 15..50. */
+    fun setInfiniteAttempts(value: Int) =
+        setInfiniteOptions(JSONObject().put("attempts", value.coerceIn(15, 50)))
+
+    /** Two letters, like ES; the daemon drops anything else back to "any country". */
+    fun setInfiniteCountry(value: String) =
+        setInfiniteOptions(JSONObject().put("country", value.trim().uppercase().take(2)))
+
+    /** A provider URL that changes the IP when it is opened. */
+    fun setInfiniteRotateUrl(value: String) =
+        setInfiniteOptions(JSONObject().put("rotateUrl", value.trim()))
+
+    /** The Proxy mode's list; empty means the free list. */
+    fun setInfiniteProxies(value: String) =
+        setInfiniteOptions(JSONObject().put("custom", value), reapply = "PROXY")
+
+    /** The SOCKS5 list the bridge connects through. */
+    fun setInfiniteSocks(value: String) =
+        setInfiniteOptions(JSONObject().put("socks", value), reapply = "SOCKS")
+
+    /**
+     * The daemon only reads a list when the mode starts, so a change while that
+     * mode is the route in use re-applies it, the same as the desktop settings.
+     */
+    private fun setInfiniteOptions(patch: JSONObject, reapply: String? = null) {
         if (ui.infiniteBusy) return
         ui = ui.copy(infiniteBusy = true)
         viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                InfiniteDaemon.setOptions(getApplication<Application>(), JSONObject().put(key, on))
+            val app = getApplication<Application>()
+            val result = withContext(Dispatchers.IO) { InfiniteDaemon.setOptions(app, patch) }
+            var message = result.optString("message").takeIf { it.isNotBlank() }
+            if (result.optBoolean("ok") && reapply != null && ui.infinite.mode.uppercase() == reapply) {
+                val applied = withContext(Dispatchers.IO) { InfiniteDaemon.setMode(app, reapply) }
+                message = applied.optString("message").takeIf { it.isNotBlank() } ?: message
             }
-            val state = withContext(Dispatchers.IO) { InfiniteDaemon.state(getApplication<Application>()) }
+            val state = withContext(Dispatchers.IO) { InfiniteDaemon.state(app) }
+            ui = ui.copy(infinite = state, infiniteBusy = false, toast = message)
+        }
+    }
+
+    /** Hands out addresses a rotation already used, for a list the provider changed. */
+    fun infiniteClearBurned() {
+        if (ui.infiniteBusy) return
+        ui = ui.copy(infiniteBusy = true)
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val result = withContext(Dispatchers.IO) { InfiniteDaemon.clearBurned(app) }
+            val state = withContext(Dispatchers.IO) { InfiniteDaemon.state(app) }
             ui = ui.copy(
                 infinite = state,
                 infiniteBusy = false,

@@ -152,18 +152,26 @@ internal fun EngineStatusCard(ui: UiState) {
 
 // ---------------- infinite ----------------
 
-/** The concrete routes the phone can run; Auto and None are separate controls. */
-private val INFINITE_MODES = listOf("WARP", "PSIPHON", "LANTERN", "TOR", "NONE")
+/**
+ * The routes this APK can actually run. Psiphon, Lantern, Tor, Mullvad and
+ * Windscribe drive a separate tunnel program the desktop installer ships; an
+ * APK cannot exec a binary it does not carry, so they are listed apart instead
+ * of offered as choices that would fail after a wait.
+ */
+private val INFINITE_MODES = listOf("AUTO", "WARP", "URNETWORK", "PROXY", "SOCKS", "NONE")
 
 private fun modeLabel(mode: String): String = when (mode.uppercase()) {
     "NONE", "" -> "None"
+    "AUTO" -> "Auto"
     "WARP" -> "WARP"
     "PSIPHON" -> "Psiphon"
     "LANTERN" -> "Lantern"
     "TOR" -> "Tor"
-    "SOCKS" -> "SOCKS"
+    "SOCKS" -> "SOCKS5"
     "PROXY" -> "Proxy"
     "URNETWORK" -> "URnetwork"
+    "MULLVAD" -> "Mullvad"
+    "WINDSCRIBE" -> "Windscribe"
     else -> mode
 }
 
@@ -171,6 +179,7 @@ private fun routeHeadline(state: InfiniteState): String = when {
     !state.available -> "No route engine in this build"
     !state.running -> "Route engine stopped"
     state.mode.uppercase() == "NONE" || state.mode.isBlank() -> "Direct connection"
+    state.autoRoute -> "Auto: ${modeLabel(state.mode)}"
     else -> "${modeLabel(state.mode)} connected"
 }
 
@@ -179,6 +188,7 @@ fun InfiniteSheet(vm: AppViewModel) {
     val ui = vm.ui
     val info = ui.info
     val route = ui.infinite
+    var advanced by remember { mutableStateOf(false) }
     Sheet(onDismiss = { vm.closeInfinite() }) {
         SheetHeader(
             title = "Infinite",
@@ -193,7 +203,7 @@ fun InfiniteSheet(vm: AppViewModel) {
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(Modifier.padding(14.dp)) {
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     StatusDot(
                         active = route.running && route.mode.uppercase() != "NONE",
                         pulsing = route.rotating || ui.infiniteBusy,
@@ -210,8 +220,15 @@ fun InfiniteSheet(vm: AppViewModel) {
                 Spacer(Modifier.height(6.dp))
                 InfoRow("Mode", modeLabel(route.mode).ifBlank { "None" }, highlight = true)
                 InfoRow("Exit IP", route.ip ?: "not checked yet", mono = true)
+                InfoRow("Auto-rotate", if (route.auto) "armed" else "off")
                 InfoRow("Engine link", if (route.engine) "connected" else "offline")
                 InfoRow("Tunnel", if (route.warpReady) "wireproxy ready" else "not in this build")
+                if (route.tokens.allTime.total > 0L) {
+                    InfoRow(
+                        "Tokens",
+                        "total ${Fmt.tokens(route.tokens.allTime.total)} - this IP ${Fmt.tokens(route.tokens.ipTokens.total)}",
+                    )
+                }
                 if (route.note.isNotBlank()) InfoRow("Last step", route.note)
                 route.detail?.let { InfoRow("Detail", it) }
             }
@@ -227,25 +244,33 @@ fun InfiniteSheet(vm: AppViewModel) {
                 lineHeight = 18.sp,
             )
         } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Chip(
-                    label = "Auto",
-                    selected = route.autoRoute,
-                    onClick = { vm.setInfiniteMode("AUTO") },
-                )
-                Chip(
-                    label = "Keep rotating",
-                    selected = route.rotateForever,
-                    onClick = { vm.setInfiniteRotateForever(!route.rotateForever) },
-                )
-            }
-
-            Spacer(Modifier.height(10.dp))
             SectionLabel("route")
-            Segmented(
-                options = INFINITE_MODES.map { modeLabel(it) },
-                selected = INFINITE_MODES.indexOf(route.mode.uppercase()),
-                onSelect = { index -> vm.setInfiniteMode(INFINITE_MODES[index]) },
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                INFINITE_MODES.take(3).forEach { mode ->
+                    val active = if (mode == "AUTO") route.autoRoute else route.mode.uppercase() == mode && !route.autoRoute
+                    Chip(
+                        label = modeLabel(mode),
+                        selected = active,
+                        onClick = { vm.setInfiniteMode(mode) },
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                INFINITE_MODES.drop(3).forEach { mode ->
+                    Chip(
+                        label = modeLabel(mode),
+                        selected = route.mode.uppercase() == mode && !route.autoRoute,
+                        onClick = { vm.setInfiniteMode(mode) },
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Auto tries WARP first and keeps the first route that connects. Psiphon, Lantern, Tor, Mullvad and Windscribe need a tunnel program only the desktop installer carries, so they are not offered here.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                lineHeight = 16.sp,
             )
 
             Spacer(Modifier.height(12.dp))
@@ -274,21 +299,132 @@ fun InfiniteSheet(vm: AppViewModel) {
             }
 
             Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Auto-rotate on a spent route", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        text = "When the free model answers limit, the engine changes the IP and resumes the same chat.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        lineHeight = 16.sp,
-                    )
-                }
-                Switch(
-                    checked = route.autoRoute,
-                    enabled = !ui.infiniteBusy,
-                    onCheckedChange = { vm.setInfiniteAutoRoute(it) },
+            SwitchRow(
+                title = "Auto-rotate on a spent route",
+                hint = "When the free model answers limit, the engine changes the IP and resumes the same chat. Off leaves the chat stopped on the limit.",
+                checked = route.auto,
+                enabled = !ui.infiniteBusy,
+            ) { vm.setInfiniteAutoRotate(it) }
+
+            Spacer(Modifier.height(10.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { advanced = !advanced },
+            ) {
+                Text(
+                    text = if (advanced) "Fewer options" else "More options",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
                 )
+            }
+
+            if (advanced) {
+                Spacer(Modifier.height(10.dp))
+                OptionField(
+                    label = "Exit country",
+                    hint = "Two letters, like ES or DE. Empty means any country.",
+                    saved = route.country,
+                    placeholder = "Any",
+                ) { vm.setInfiniteCountry(it) }
+
+                Spacer(Modifier.height(4.dp))
+                SwitchRow(
+                    title = "Fast mode",
+                    hint = "Sends \"continue\" as soon as the IP changes instead of checking it first: about 3 to 4 s instead of about 7 s. A still-limited IP just rotates again.",
+                    checked = route.fast,
+                    enabled = !ui.infiniteBusy,
+                ) { vm.setInfiniteFast(it) }
+
+                Spacer(Modifier.height(4.dp))
+                AttemptsRow(
+                    attempts = route.attempts,
+                    forever = route.rotateForever,
+                    enabled = !ui.infiniteBusy,
+                ) { vm.setInfiniteAttempts(it) }
+
+                Spacer(Modifier.height(6.dp))
+                SwitchRow(
+                    title = "Keep rotating",
+                    hint = "Ignore the count and keep changing addresses until one answers. Off stops after that many.",
+                    checked = route.rotateForever,
+                    enabled = !ui.infiniteBusy,
+                ) { vm.setInfiniteRotateForever(it) }
+
+                Spacer(Modifier.height(10.dp))
+                OptionField(
+                    label = "Change-IP URL",
+                    hint = "Some providers change the IP when a URL is opened. Leave empty when the proxy already does it per request.",
+                    saved = route.rotateUrl,
+                    placeholder = "https://provider.example/rotate?key=.",
+                    mono = true,
+                ) { vm.setInfiniteRotateUrl(it) }
+
+                Spacer(Modifier.height(10.dp))
+                OptionField(
+                    label = "Proxy list",
+                    hint = "host:port, host:port:user:password or http://user:password@host:port, one per line. Empty means the free list. Used by the Proxy route.",
+                    saved = route.custom,
+                    placeholder = "host:port",
+                    lines = 3,
+                    mono = true,
+                ) { vm.setInfiniteProxies(it) }
+
+                Spacer(Modifier.height(10.dp))
+                OptionField(
+                    label = "SOCKS5 servers",
+                    hint = "host:port, host:port:user:password or socks5://user:password@host:port, one per line. Used by the SOCKS5 route.",
+                    saved = route.socks,
+                    placeholder = "host:port",
+                    lines = 3,
+                    mono = true,
+                ) { vm.setInfiniteSocks(it) }
+
+                Spacer(Modifier.height(12.dp))
+                SectionLabel("warp engine")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("auto" to "Automatic", "builtin" to "Built-in tunnel").forEach { (value, label) ->
+                        Chip(
+                            label = label,
+                            selected = route.warpEngine == value || (value == "auto" && route.warpEngine.isBlank()),
+                            onClick = { vm.setInfiniteWarpEngine(value) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                SwitchRow(
+                    title = "Reinforced WARP",
+                    hint = "More Cloudflare endpoints and tighter timings for Wi-Fi that keeps dropping the tunnel.",
+                    checked = route.warpStable,
+                    enabled = !ui.infiniteBusy,
+                ) { vm.setInfiniteWarpStable(it) }
+
+                Spacer(Modifier.height(4.dp))
+                SwitchRow(
+                    title = "Resume a goal after the limit",
+                    hint = "Resumes a paused /goal only when it paused from \"Free usage limit reached\". Manual pauses stay paused.",
+                    checked = route.autoResumeGoal,
+                    enabled = !ui.infiniteBusy,
+                ) { vm.setInfiniteAutoResumeGoal(it) }
+
+                Spacer(Modifier.height(12.dp))
+                SectionLabel("used addresses")
+                Text(
+                    text = "A rotation never hands out an address this run already used. Short lists start over on their own once every entry was used.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    lineHeight = 18.sp,
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { vm.infiniteClearBurned() },
+                    shape = RoundedCornerShape(14.dp),
+                    enabled = !ui.infiniteBusy,
+                ) {
+                    Text(if (route.burned == 1) "Forget 1 used address" else "Forget ${route.burned} used addresses")
+                }
             }
         }
 
@@ -349,6 +485,115 @@ fun InfiniteSheet(vm: AppViewModel) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             lineHeight = 18.sp,
         )
+    }
+}
+
+@Composable
+private fun SwitchRow(
+    title: String,
+    hint: String,
+    checked: Boolean,
+    enabled: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(
+                text = hint,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                lineHeight = 16.sp,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Switch(checked = checked, enabled = enabled, onCheckedChange = onChange)
+    }
+}
+
+/** The option is saved on Done or when the field loses focus, never per keystroke. */
+@Composable
+private fun OptionField(
+    label: String,
+    hint: String,
+    saved: String,
+    placeholder: String,
+    lines: Int = 1,
+    mono: Boolean = false,
+    onSave: (String) -> Unit,
+) {
+    var draft by remember(label, saved) { mutableStateOf(saved) }
+    Column(Modifier.fillMaxWidth()) {
+        Text(label, style = MaterialTheme.typography.titleSmall)
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = hint,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            lineHeight = 16.sp,
+        )
+        OutlinedTextField(
+            value = draft,
+            onValueChange = { draft = it },
+            placeholder = { Text(placeholder, fontSize = 13.sp) },
+            singleLine = lines == 1,
+            minLines = lines,
+            keyboardOptions = if (lines == 1) KeyboardOptions(imeAction = ImeAction.Done) else KeyboardOptions.Default,
+            keyboardActions = KeyboardActions(onDone = { if (draft != saved) onSave(draft) }),
+            trailingIcon = {
+                if (draft != saved) TextButton(onClick = { onSave(draft) }) { Text("Save", fontSize = 11.sp) }
+            },
+            textStyle = MaterialTheme.typography.bodySmall.copy(
+                fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default,
+            ),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp)
+                .onFocusChanged { state -> if (!state.isFocused && draft != saved) onSave(draft) },
+        )
+    }
+}
+
+/** The desktop clamps this to 15..50; the daemon clamps it again, so both agree. */
+@Composable
+private fun AttemptsRow(
+    attempts: Int,
+    forever: Boolean,
+    enabled: Boolean,
+    onPick: (Int) -> Unit,
+) {
+    val value = if (attempts in 15..50) attempts else 15
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Addresses per rotation", style = MaterialTheme.typography.titleSmall)
+            Text(
+                text = if (forever) {
+                    "Keep rotating is on, so every address is tried until one answers."
+                } else {
+                    "How many new IPs one rotation tries, each checked, before it stops and tells you. 15 to 50."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                lineHeight = 16.sp,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        OutlinedButton(
+            onClick = { onPick(value - 5) },
+            shape = RoundedCornerShape(12.dp),
+            enabled = enabled && !forever && value > 15,
+        ) { Text("-", fontSize = 15.sp) }
+        Text(
+            text = value.toString(),
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(horizontal = 10.dp),
+        )
+        OutlinedButton(
+            onClick = { onPick(value + 5) },
+            shape = RoundedCornerShape(12.dp),
+            enabled = enabled && !forever && value < 50,
+        ) { Text("+", fontSize = 15.sp) }
     }
 }
 

@@ -16,8 +16,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use infinite_core::engine::{
-    self, StatusEvent, auto_connect, cancel_rotation, cut_to_none, force_unlock, get_mode,
-    get_options, known_ip, lock_holder, new_ip, prepare_mode, proxy_env, set_auto_route,
+    self, StatusEvent, auto_connect, cancel_rotation, clear_burned, cut_to_none, force_unlock,
+    get_mode, get_options, known_ip, lock_holder, new_ip, prepare_mode, proxy_env, set_auto_route,
     set_options, set_sidecar, shutdown_children, switch_mode, unlock_epoch, lock,
 };
 use infinite_core::host::{self, HostPaths};
@@ -291,6 +291,17 @@ fn state_json(ctx: &Ctx) -> Value {
     let opts = get_options().unwrap_or_else(|_| json!({}));
     let ip = known_ip().unwrap_or(Value::Null);
     let l = live().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let t = watch::get_token_stats();
+    let counts = |input: u64, output: u64, reasoning: u64, cache_read: u64, cache_write: u64, total: u64| {
+        json!({
+            "input": input,
+            "output": output,
+            "reasoning": reasoning,
+            "cacheRead": cache_read,
+            "cacheWrite": cache_write,
+            "total": total,
+        })
+    };
     json!({
         "ok": true,
         "version": env!("CARGO_PKG_VERSION"),
@@ -299,9 +310,17 @@ fn state_json(ctx: &Ctx) -> Value {
         "ip": ip,
         "auto": opts["auto"].as_bool().unwrap_or(true),
         "autoRoute": opts["autoRoute"].as_bool().unwrap_or(false),
+        "fast": opts["fast"].as_bool().unwrap_or(false),
+        "country": opts["country"].as_str().unwrap_or(""),
+        "custom": opts["custom"].as_str().unwrap_or(""),
+        "socks": opts["socks"].as_str().unwrap_or(""),
+        "rotateUrl": opts["rotateUrl"].as_str().unwrap_or(""),
         "warpEngine": opts["warpEngine"].clone(),
+        "warpStable": opts["warpStable"].as_bool().unwrap_or(false),
         "attempts": opts["attempts"].clone(),
         "rotateForever": opts["rotateForever"].as_bool().unwrap_or(false),
+        "autoResumeGoal": opts["autoResumeGoal"].as_bool().unwrap_or(false),
+        "burned": opts["burned"].as_u64().unwrap_or(0),
         "rotating": engine::is_rotating(),
         "recovering": engine::is_recovering(),
         "lockedBy": lock_holder(None).unwrap_or(json!("")),
@@ -311,6 +330,26 @@ fn state_json(ctx: &Ctx) -> Value {
         "engine": engine_reachable(ctx.engine_port),
         "warp": infinite_core::warp_direct::available().unwrap_or_else(|_| json!({ "ok": false })),
         "gate": ctx.gate,
+        "tokens": {
+            "allTime": counts(
+                t.all_time.input,
+                t.all_time.output,
+                t.all_time.reasoning,
+                t.all_time.cache_read,
+                t.all_time.cache_write,
+                t.all_time.total,
+            ),
+            "ip": t.ip,
+            "ipTokens": counts(
+                t.ip_tokens.input,
+                t.ip_tokens.output,
+                t.ip_tokens.reasoning,
+                t.ip_tokens.cache_read,
+                t.ip_tokens.cache_write,
+                t.ip_tokens.total,
+            ),
+            "ipCount": t.ip_count,
+        },
     })
 }
 
@@ -444,6 +483,16 @@ fn dispatch(mut req: tiny_http::Request, ctx: &Ctx) {
                 200,
                 json!({ "ok": true, "accepted": accepted, "sessionID": session_id }),
             )
+        }
+        ("POST", "/clear-burned") => {
+            // The person asked for the same addresses to be handed out again
+            // (for example after the provider changed its free list). This only
+            // touches the saved "already seen" set; no tunnel is restarted.
+            let result = watch::runtime().block_on(clear_burned());
+            match result {
+                Ok(v) => send(req, 200, v),
+                Err(e) => send(req, 200, json!({ "ok": false, "message": e })),
+            }
         }
         ("POST", "/stop") => {
             cancel_rotation();
@@ -746,6 +795,97 @@ mod tests {
             synthetic.auth.starts_with("Basic "),
             "the resume did not carry the engine's credential: {seen:?}"
         );
+    }
+
+    /// Every key `InfiniteState.fromJson` reads. The Kotlin panel shows what it
+    /// finds here, so a key this daemon stops sending is a control that silently
+    /// falls back to a default on the phone (a saved proxy list that looks empty).
+    const STATE_KEYS: [&str; 19] = [
+        "mode",
+        "ip",
+        "auto",
+        "autoRoute",
+        "fast",
+        "country",
+        "custom",
+        "socks",
+        "rotateUrl",
+        "warpEngine",
+        "warpStable",
+        "attempts",
+        "rotateForever",
+        "autoResumeGoal",
+        "burned",
+        "rotating",
+        "recovering",
+        "engine",
+        "note",
+    ];
+
+    #[test]
+    fn the_state_carries_every_option_the_panel_reads() {
+        let _ = test_home();
+        watch::runtime()
+            .block_on(engine::set_options(json!({
+                "fast": true,
+                "country": "ES",
+                "custom": "1.2.3.4:8080",
+                "socks": "5.6.7.8:1080",
+                "rotateUrl": "https://provider.example/rotate",
+                "attempts": 20,
+                "autoResumeGoal": true,
+            })))
+            .expect("options");
+
+        let ctx = Ctx {
+            token: String::new(),
+            engine_port: 1,
+            gate: "http://127.0.0.1:18120".into(),
+            gate_port: 18120,
+            started: now_ms(),
+        };
+        let state = state_json(&ctx);
+
+        for key in STATE_KEYS {
+            assert!(state.get(key).is_some(), "/state stopped sending {key}");
+        }
+        assert_eq!(state["fast"], json!(true), "fast mode did not stick");
+        assert_eq!(state["country"], json!("ES"), "the exit country did not stick");
+        // The daemon stores a proxy list in its canonical form, so the panel must
+        // read back exactly what is saved rather than what was typed.
+        assert_eq!(
+            state["custom"],
+            json!("http://1.2.3.4:8080"),
+            "the proxy list did not stick"
+        );
+        assert_eq!(
+            state["socks"],
+            json!("socks5://5.6.7.8:1080"),
+            "the SOCKS list did not stick"
+        );
+        assert_eq!(state["rotateUrl"], json!("https://provider.example/rotate"));
+        assert_eq!(state["attempts"], json!(20), "the attempts count did not stick");
+        assert_eq!(state["autoResumeGoal"], json!(true), "goal recovery did not stick");
+        assert!(
+            state["tokens"]["allTime"]["total"].is_number(),
+            "the panel cannot show token usage: {}",
+            state["tokens"]
+        );
+    }
+
+    #[test]
+    fn forgetting_used_addresses_answers_and_leaves_the_set_empty() {
+        let _ = test_home();
+        let answer = watch::runtime()
+            .block_on(clear_burned())
+            .expect("clear the used addresses");
+        assert_eq!(
+            answer["ok"].as_bool(),
+            Some(true),
+            "forgetting the used addresses failed: {answer}"
+        );
+        let saved = get_options().expect("options");
+        assert_eq!(saved["burned"], json!(0), "the used set was not emptied");
     }
 
     #[test]

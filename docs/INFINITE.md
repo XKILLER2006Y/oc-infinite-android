@@ -49,13 +49,30 @@ and kept in `Prefs.infiniteToken`.
 | method | path | meaning |
 | --- | --- | --- |
 | GET | `/health` | daemon up, `gate` says the proxy port is bound |
-| GET | `/state` | mode, exit IP, auto/autoRoute/rotateForever, rotating, note |
-| POST | `/mode` | `{"mode":"AUTO\|WARP\|PSIPHON\|LANTERN\|TOR\|PROXY\|SOCKS\|NONE"}` |
+| GET | `/state` | mode, exit IP, `auto`/`autoRoute`, the saved options, token totals, rotating, note |
+| POST | `/mode` | `{"mode":"AUTO\|WARP\|URNETWORK\|PROXY\|SOCKS\|NONE"}` |
 | POST | `/new-ip` | rotate the route in use and test the new address |
 | POST | `/recover` | `{"sessionID":"..."}` - hand a chat that stopped on the free limit to the watcher |
-| POST | `/options` | merge keys into `infinite.json` (`autoRoute`, `rotateForever`, ...) |
+| POST | `/options` | merge keys into `infinite.json` (`auto`, `fast`, `attempts`, `country`, `custom`, `socks`, `rotateUrl`, `warpEngine`, `warpStable`, `rotateForever`, `autoResumeGoal`) |
+| POST | `/clear-burned` | forget the addresses a rotation already used |
 | POST | `/stop` | cancel a rotation or a switch in flight |
 | POST | `/shutdown` | stop children and exit |
+
+`/state` carries every key the panel edits, and the daemon's host tests assert
+that: a control whose key stops arriving would silently show its default (an
+empty proxy list, Auto-rotate looking off while it is armed).
+
+`auto` is the switch that arms recovery; the watcher refuses to rotate without
+it. `autoRoute` only records that Auto picked the route in use, which is why the
+panel shows it as the Auto chip rather than as a toggle.
+
+### The routes this build can run
+
+Auto, WARP, URnetwork, Proxy, SOCKS5 and None. Psiphon, Lantern, Tor, Mullvad
+and Windscribe drive a separate tunnel program that the desktop installer ships;
+an APK cannot exec a binary it does not carry, so the panel names them instead
+of offering a choice that would fail after a wait. WARP is the route Auto finds
+on a phone: `AUTO_ORDER` tries WARP first.
 
 ## The curl shim
 

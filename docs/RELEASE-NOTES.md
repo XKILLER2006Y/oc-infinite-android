@@ -1,58 +1,79 @@
-# OC Infinite 1.8.1 - the limit recovers even when the app missed it
+# OC Infinite 1.8.2 - the panel is the desktop panel
 
-1.8.0 moved rotation onto the phone, but the recovery had one dependency: the
-daemon's watcher had to be alive and reading the engine's event stream at the
-moment a free model answered "limit reached". Android can end that: the app
-process is frozen or killed, the daemon goes with it, the service restarts, and
-the failed step is already in the chat with no event left to watch. The chat
-then sat on the error until the person noticed.
+Two things were true after 1.8.1, and both mattered more than the missing
+polish. The Auto-rotate switch on the phone was wired to the wrong option: it
+showed the state and changed nothing, so the free-limit reset could not be
+turned off - or honestly turned on - from the app. And the panel offered
+Psiphon, Lantern and Tor, three routes this APK cannot run, while hiding
+URnetwork, Proxy and SOCKS5, three it can.
 
-This release closes that gap from both ends.
+## The switch now arms the recovery
 
-## The app detects the exhausted message and hands it over
+`infinite-core` keeps two different flags. `auto` arms the watcher: with it off,
+`trigger_rotate_async` refuses to rotate at all. `autoRoute` only records that
+Auto picked the route in use, so the bar can keep showing Auto. The panel's
+switch carried `autoRoute`, which meant flipping it wrote bookkeeping and left
+the real switch untouched. It now carries `auto`, the state card shows
+`Auto-rotate: armed` or `off` from the daemon, and `/options` accepts it. Off
+means a spent route stays spent, which is what the hint has always said.
 
-After each transcript refresh, when the newest message is the engine's
-`provider.free-limit` failure (the typed error, or its "Free usage limit
-reached" text), Auto is on, and the failure is under 30 minutes old, the app
-calls a new daemon endpoint, `POST /recover`. The daemon's watcher owns the
-rotation lock, the pending set and the resume; it changes the IP and posts the
-continue message to the same session, exactly as it does for a live event. The
-app never rotates on its own, and the same failure is handed over at most once
-per 30 minutes; that record survives a restart in SharedPreferences.
+## The route list is the routes this build has
 
-## The route engine is supervised
+| shown | what it runs on |
+| --- | --- |
+| Auto | `AUTO_ORDER`: WARP first, the first route that connects |
+| WARP | bundled `wireproxy`, Cloudflare registration in `warp_direct.rs` |
+| URnetwork | hosted HTTP proxy, `api.bringyour.com` |
+| Proxy | your list, or the free list, through the local gate |
+| SOCKS5 | your servers, through the loopback bridge |
+| None | direct |
 
-The engine service now checks the daemon every 30 seconds on its worker thread.
-If the daemon died while Node kept running, it is started again without
-restarting the engine: the engine's proxy environment already points at the
-gate, so rotation comes back with it.
+Psiphon, Lantern, Tor, Mullvad and Windscribe drive a separate tunnel program
+the desktop installer ships. An APK cannot exec a binary it does not carry, so
+those five are named in one line under the list instead of being offered as a
+choice that fails after a minute of waiting.
 
-## The resume contract is now tested
+## The rest of the desktop's controls, under "More options"
 
-`infinite.yml` gained a host test job, and a daemon release is published only
-after it passes. A Rust test feeds a `session.step.failed` `provider.free-limit`
-event through `limit_session`, resumes against a sidecar-shaped mock, and
-asserts that the POST to `/api/session/<id>/synthetic` carries the continue
-text, `autoResume: true` and the engine's Basic credential.
+- **Exit country** - two letters, filters free proxies by country.
+- **Fast mode** - send "continue" as soon as the IP changes (about 3-4 s) instead
+  of probing it first (about 7 s).
+- **Addresses per rotation** - 15 to 50, with **Keep rotating** to ignore the
+  count.
+- **Change-IP URL** - a provider URL that rotates on open.
+- **Proxy list** and **SOCKS5 servers** - the boxes Proxy and SOCKS5 read, saved
+  and re-applied when that route is already the one in use.
+- **WARP engine** - Automatic or the built-in tunnel, and **Reinforced WARP** for
+  Wi-Fi that keeps dropping the tunnel.
+- **Resume a goal after the limit** - `autoResumeGoal`, off by default.
+- **Forget used addresses** - `clearBurned`, for a free list the provider changed.
 
-The same job caught a real defect: the curl shim completed `-w %{http_code}`
-only at the end of the process, so a status-only check read the literal format
-string. `-o`, `-w`, `%{http_code}` and `-f` are now completed inside the tested
-fetch, which restores the status-based proxy and IP checks PROXY and SOCKS use.
+The state card also shows token totals: every chat so far, and the ones on the
+address in use, read from the daemon's tracker.
+
+## What keeps it honest
+
+The daemon's host tests now assert that `/state` carries every key the panel
+reads, and that the stored forms come back (a proxy list normalized to
+`http://host:port`, a SOCKS server to `socks5://host:port`); a key that stops
+arriving would leave a control showing a default while the daemon still held the
+real value. `clearBurned` is tested the same way. On the app side, a JVM test
+reads a full `/state` payload through `InfiniteState.fromJson` and checks every
+field, the token split, the `undefined` sentinel and the bare-boolean `warp`
+answer.
 
 ## What is pinned
 
-- route engine release `infinite-v0.1.1`
-  (arm64 `c57556c0886928a90bfd6a939c4090c95b3619b41cd89c46ecc14420cb7b0886`,
-  x86_64 `9fd323611362c700d33790ac4bd3656dc7da207fdcc0e58117097013a82400cc`)
+- route engine release `infinite-v0.1.2`
+  (arm64 `__ARM64_SHA__`, x86_64 `__X86_64_SHA__`)
 - `infinite-core` at commit `d73724065723d054428375c37ca5acfce412f0b2`
 
-Package `1.8.1`, versionCode 11. Install over 1.8.0; the signing key is
+Package `1.8.2`, versionCode 12. Install over 1.8.1; the signing key is
 unchanged and no uninstall is needed.
 
 ## Not hardware-verified
 
-The OnePlus 11R was not attached for this release. The emulator matrix and the
-host tests are green; a real free limit, a real rotation and a recovery that
-started while the app was backgrounded still need the checklist pass.
+The OnePlus 11R is still detached. The emulator matrix, the JVM tests and the
+daemon host tests are green, but a real free limit, a real rotation, and the
+URnetwork, Proxy and SOCKS5 routes have not been run on a phone.
 `docs/DEVICE-CHECKLIST.md` carries the steps.

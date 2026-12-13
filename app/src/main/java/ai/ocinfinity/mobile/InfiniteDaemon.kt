@@ -259,27 +259,7 @@ object InfiniteDaemon {
                 if (!response.isSuccessful || !body.optBoolean("ok", true)) {
                     return InfiniteState(available, running(), detail = body.optString("message"))
                 }
-                val warp = body.optJSONObject("warp")
-                InfiniteState(
-                    available = available,
-                    running = true,
-                    // infinite-core answers `undefined` as a sentinel object for
-                    // values it does not have; that is not a mode or an address.
-                    mode = body.optString("mode").takeIf { it.isNotBlank() && !it.startsWith("{") } ?: "NONE",
-                    ip = body.optString("ip").takeIf { it.isNotBlank() && !it.startsWith("{") },
-                    auto = body.optBoolean("auto", true),
-                    autoRoute = body.optBoolean("autoRoute"),
-                    warpEngine = body.optString("warpEngine"),
-                    attempts = body.optInt("attempts"),
-                    rotateForever = body.optBoolean("rotateForever"),
-                    rotating = body.optBoolean("rotating"),
-                    recovering = body.optBoolean("recovering"),
-                    engine = body.optBoolean("engine"),
-                    note = body.optString("note"),
-                    // `available()` is a bare JSON boolean; a failure is an object.
-                    warpReady = body.optBoolean("warp", false) || warp?.optBoolean("ok") == true,
-                    detail = null,
-                )
+                InfiniteState.fromJson(body, available = available, running = true)
             }
         }.getOrElse {
             InfiniteState(
@@ -314,6 +294,10 @@ object InfiniteDaemon {
     /** `POST /stop`: cancels a rotation or a switch in flight. */
     fun stopAction(context: Context): JSONObject = post(context, "/stop", JSONObject(), long = false)
 
+    /** `POST /clear-burned`: forgets the addresses already handed out. */
+    fun clearBurned(context: Context): JSONObject =
+        post(context, "/clear-burned", JSONObject(), long = false)
+
     private fun post(context: Context, path: String, body: JSONObject, long: Boolean): JSONObject {
         val client = if (long) longClient else shortClient
         val request = request(context, path)
@@ -336,6 +320,21 @@ object InfiniteDaemon {
  * What the Infinite panel shows. `available` is the build, `running` the daemon,
  * `gate` the proxy the engine is pointed at, `mode`/`ip` the route in use.
  */
+data class TokenStats(
+    val input: Long = 0,
+    val output: Long = 0,
+    val reasoning: Long = 0,
+    val cacheRead: Long = 0,
+    val total: Long = 0,
+)
+
+/** The daemon's `tokens`: every chat so far, and the ones on the address in use. */
+data class TokenTotals(
+    val allTime: TokenStats = TokenStats(),
+    val ipTokens: TokenStats = TokenStats(),
+    val ipCount: Int = 0,
+)
+
 data class InfiniteState(
     val available: Boolean = false,
     val running: Boolean = false,
@@ -343,14 +342,74 @@ data class InfiniteState(
     val ip: String? = null,
     val auto: Boolean = true,
     val autoRoute: Boolean = false,
+    val fast: Boolean = false,
+    val country: String = "",
+    val custom: String = "",
+    val socks: String = "",
+    val rotateUrl: String = "",
     val warpEngine: String = "",
+    val warpStable: Boolean = false,
     val attempts: Int = 0,
     val rotateForever: Boolean = false,
+    val autoResumeGoal: Boolean = false,
+    val burned: Int = 0,
     val rotating: Boolean = false,
     val recovering: Boolean = false,
     val engine: Boolean = false,
     val note: String = "",
     val warpReady: Boolean = false,
     val busy: Boolean = false,
+    val tokens: TokenTotals = TokenTotals(),
     val detail: String? = null,
-)
+) {
+    companion object {
+        /**
+         * Reads `/state`. Kept out of the HTTP call so the field mapping can be
+         * tested without a daemon, and so an `undefined` sentinel never leaks
+         * into the panel as a mode or an address.
+         */
+        fun fromJson(body: JSONObject, available: Boolean, running: Boolean): InfiniteState {
+            val warp = body.optJSONObject("warp")
+            val tokens = body.optJSONObject("tokens")
+            return InfiniteState(
+                available = available,
+                running = running,
+                mode = body.optString("mode").takeIf { it.isNotBlank() && !it.startsWith("{") } ?: "NONE",
+                ip = body.optString("ip").takeIf { it.isNotBlank() && !it.startsWith("{") },
+                auto = body.optBoolean("auto", true),
+                autoRoute = body.optBoolean("autoRoute"),
+                fast = body.optBoolean("fast"),
+                country = body.optString("country"),
+                custom = body.optString("custom"),
+                socks = body.optString("socks"),
+                rotateUrl = body.optString("rotateUrl"),
+                warpEngine = body.optString("warpEngine"),
+                warpStable = body.optBoolean("warpStable"),
+                attempts = body.optInt("attempts"),
+                rotateForever = body.optBoolean("rotateForever"),
+                autoResumeGoal = body.optBoolean("autoResumeGoal"),
+                burned = body.optInt("burned"),
+                rotating = body.optBoolean("rotating"),
+                recovering = body.optBoolean("recovering"),
+                engine = body.optBoolean("engine"),
+                note = body.optString("note"),
+                // `available()` is a bare JSON boolean; a failure is an object.
+                warpReady = body.optBoolean("warp", false) || warp?.optBoolean("ok") == true,
+                tokens = TokenTotals(
+                    allTime = counts(tokens?.optJSONObject("allTime")),
+                    ipTokens = counts(tokens?.optJSONObject("ipTokens")),
+                    ipCount = tokens?.optInt("ipCount") ?: 0,
+                ),
+                detail = null,
+            )
+        }
+
+        private fun counts(json: JSONObject?): TokenStats = TokenStats(
+            input = json?.optLong("input", 0L) ?: 0L,
+            output = json?.optLong("output", 0L) ?: 0L,
+            reasoning = json?.optLong("reasoning", 0L) ?: 0L,
+            cacheRead = json?.optLong("cacheRead", 0L) ?: 0L,
+            total = json?.optLong("total", 0L) ?: 0L,
+        )
+    }
+}
