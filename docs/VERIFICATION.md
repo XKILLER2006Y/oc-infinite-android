@@ -1,11 +1,61 @@
 # Verification
 
-<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 48968513205 48968811816 48969095898 48969496405 48969824048 48970719041 48970719202 48972736585 48973065051 48974242442 48974242470 48974399068 48974398956 48975325285 48975325338 48980472940 48980472934 48988004846 48988304337 48989104294 48990814552 48990814579 48990814590 48992078637 48992090700 48992090728 48996412020 48996825147 48997255931 48997828043 48997828072 48998140220 48998140251 49091658270 49092206541 49092757118 49093694120 49093697934 49095566862 49096272382 49096805985 49097585140 49097587789 49100585943 49100941899 49101477297 49101837997 49101838121 49102520784 49102520747 49103408173 49103785463 49103785527 49103782510 49124355781 49125401035 49125400940 49126468288 49126468304 49128614268 49129831441 49130655343 49130961576 49131463416 49131463478 -->
+<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 48968513205 48968811816 48969095898 48969496405 48969824048 48970719041 48970719202 48972736585 48973065051 48974242442 48974242470 48974399068 48974398956 48975325285 48975325338 48980472940 48980472934 48988004846 48988304337 48989104294 48990814552 48990814579 48990814590 48992078637 48992090700 48992090728 48996412020 48996825147 48997255931 48997828043 48997828072 48998140220 48998140251 49091658270 49092206541 49092757118 49093694120 49093697934 49095566862 49096272382 49096805985 49097585140 49097587789 49100585943 49100941899 49101477297 49101837997 49101838121 49102520784 49102520747 49103408173 49103785463 49103785527 49103782510 49124355781 49125401035 49125400940 49126468288 49126468304 49128614268 49129831441 49130655343 49130961576 49131463416 49131463478 49133398569 49134079133 49134079271 49136893852 49136893858 49136893812 49137509486 49137509465 -->
 
 Every claim on this page names a run. `.github/scripts/check-evidence.sh` reads
 the marker above and asks GitHub for each run's conclusion, so a note cannot cite
 a run that failed or never happened. Historical failures stay in prose, where
 they belong: a red run and the fix it forced are part of the record.
+
+## 1.9.4 - a mode is not a route
+
+1.9.3 shipped the engine that refuses to lie and the first tap on hardware
+showed the app still lying on top of it. The daemon recorded `WARP ok:false`
+with its reason; the card read `WARP connected` next to `not checked yet` for
+two minutes, because the headline was written from the mode alone.
+
+| Change | Why |
+|---|---|
+| The headline needs an address | `routeHeadline` returned `"<mode> connected"` for any mode that was not `NONE`. It now says `did not answer` when a reason exists, `checking the exit` while a switch is in flight, and `connected` only with an address |
+| The status dot follows the address | A route that carries nothing no longer gets a green light |
+| The reason is on the card | **Last step** was a verbose-only row. It now shows whenever the route has no address, verbose or not |
+
+| Run | Commit / tag | Result |
+|---|---|---|
+| [49136893852](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49136893852) | `1d3d0e8` | success - unit tests and both APKs |
+| [49136893858](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49136893858) | `1d3d0e8` | success - the emulator matrix, API 34 and API 36 |
+| [49136893812](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49136893812) | `1d3d0e8` | success - the docs marker check |
+| [49137509486](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49137509486) | `app-v1.9.4` | success - the tag build published both APKs |
+| [49137509465](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49137509465) | `app-v1.9.4` | success - the tag's own emulator matrix, both API levels |
+
+### Artifacts
+
+`app-v1.9.4`, published by run
+[49137509486](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49137509486).
+The route engine is `infinite-v0.1.5`, unchanged from 1.9.3.
+
+| Asset | Bytes | SHA-256 |
+|---|---|---|
+| `app-release.apk` (arm64-v8a) | 98,271,056 | `d08ce7b14a3eab1a09ab4fdc0875d4b3c656c2c6b598bad625da78c8f0e29f97` |
+| `app-release-x86_64.apk` | 98,505,420 | `4de9bc2376d74a4218a159c9a3ee5c6b404250a0ee339e928d8d33157bb7bcd3` |
+
+Package `1.9.4`, versionCode 18, installed over 1.9.3 with `adb install -r` in
+5,389 ms. The digest the phone installed is the digest GitHub reports.
+
+### On hardware
+
+The card was read from the screen during a live WARP attempt: `WARP: checking
+the exit` at every sample from `t+6s` to `t+81s`, then `WARP did not answer` with
+a **Last step** row carrying `The WARP tunnel stopped as soon as it started:
+Interface state was Down, requested Up, now Down / permission denied`. The chips
+were pushed below the fold by the longer card, which is the cost of putting the
+reason on the card. Evidence: `docs/evidence/oneplus-11r-194/`.
+
+The same session proved the 1.9.3 engine predicates against the phone's daemon
+directly, not through the UI: `POST /mode NONE` answered `ok:true`, `POST /fix`
+on that direct connection answered `ok:true` with an address and left the change
+history at ten rows, and `POST /mode WARP` answered `ok:false` with the reason
+above. Before 1.9.3 the doctor wrote a `NONE ok:true` row in that situation.
 
 ## 1.9.3 - the route engine stops shrugging
 
@@ -27,6 +77,20 @@ the APK. This release carries `infinite-v0.1.5`, which owns them.
 | [49130961576](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49130961576) | `infinite-v0.1.5` (second cut) | success - host tests and both ABI builds; published the route engine tarballs |
 | [49131463416](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49131463416) | `9ac8849` | success - the app stages the new tag: unit tests, both APKs, pinned digests verified |
 | [49131463478](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49131463478) | `9ac8849` | **failure then success** - API 34 failed `PtyTest` with `engine never answered /api/info`; API 36 passed. Rerun green on both. The cause was in the test: it slept before the stop, so `start()` adopted a dying engine. Kept here because it happened |
+| [49133398569](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49133398569) | `ca81e74` | success - the emulator matrix with the `PtyTest` fix, API 34 and API 36 |
+| [49134079133](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49134079133) | `app-v1.9.3` | success - the tag build published both APKs |
+| [49134079271](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49134079271) | `app-v1.9.3` | success - the tag's own emulator matrix |
+
+### The app
+
+`app-v1.9.3`, published by run
+[49134079133](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49134079133):
+`app-release.apk` 98,271,112 B
+`886f14ba33c221274b6b1f75931bc0275cbacd1176aa0f6aec432ea390945eff`, and
+`app-release-x86_64.apk` 98,505,480 B
+`33e72272284c5aba75c02b14757a4e8b3bb811fe1db3c36cf692f2e1f7086e85`.
+Installed over 1.9.2 in 4,982 ms; the daemon on the phone answered
+`"version": "0.1.5"` on the first panel read.
 
 ### Artifacts
 

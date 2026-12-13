@@ -9,12 +9,13 @@ Do it once per release on a real phone, and paste the result into the release
 issue or a comment on the tag. A release that has not had this pass is still
 shipped by the emulators - say so, rather than implying hardware proof.
 
-Results for 1.7.1 and 1.9.1 on a OnePlus 11R:
+Results for 1.7.1, 1.9.1, 1.9.2, 1.9.3 and 1.9.4 on a OnePlus 11R:
 [`DEVICE-RESULTS.md`](DEVICE-RESULTS.md). The 1.9.1 pass found four app defects
-and two route findings; 1.9.2 carries the fixes. Proxy, SOCKS5, Download a list,
-Tor through Orbot and the four desktop-program rows are still NOT RUN, and
-battery and storage are still NOT MEASURED - the table says so per row instead of
-borrowing the emulator's result.
+and two route findings; 1.9.2 carries the app fixes, 1.9.3 carries the engine
+that owns the route findings, and 1.9.4 fixes the card that the engine's honesty
+exposed. Proxy, SOCKS5, Download a list, Tor through Orbot and the four
+desktop-program rows are still NOT RUN, and battery and storage are still NOT
+MEASURED - the table says so per row instead of borrowing the emulator's result.
 
 ## Record this first
 

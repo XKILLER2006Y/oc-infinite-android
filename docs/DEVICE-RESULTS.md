@@ -216,3 +216,62 @@ It does not claim battery efficiency, notification delivery or an agent
 conversation on this device. Those need credentials and instrumentation the run
 did not have, and the checklist says so rather than turning a green matrix into a
 broader claim.
+
+# OnePlus 11R - 1.9.3 and 1.9.4 on hardware
+
+The same phone, two releases in a row: 1.9.3 carried the engine that owns the
+route findings, 1.9.4 carried the card that the engine's honesty exposed.
+
+- 1.9.3: `app-v1.9.3` arm64, 98,271,112 B,
+  `886f14ba33c221274b6b1f75931bc0275cbacd1176aa0f6aec432ea390945eff`,
+  installed over 1.9.2 with `adb install -r` in 4,982 ms; `versionCode=17`
+- 1.9.4: `app-v1.9.4` arm64, 98,271,056 B,
+  `d08ce7b14a3eab1a09ab4fdc0875d4b3c656c2c6b598bad625da78c8f0e29f97`,
+  installed over 1.9.3 in 5,389 ms; `versionCode=18`
+- Both digests are the ones GitHub reports for the published assets
+
+| Check | Result | Evidence |
+|---|---|---|
+| Update in place, twice | PASS | both installs over the previous release; sessions, the Auto JB choice and the chosen route all survived |
+| The daemon on the phone is 0.1.5 | PASS | `Copy diagnostics` on 1.9.3 read `"version": "0.1.5"`, which is the engine 1.9.3 pins, not the `0.1.4` of every earlier release |
+| Panel reads the new daemon | PASS | `URnetwork connected`, `Exit IP 158.46.196.212`, `Auto-rotate off`, `Engine link connected` on the first open after the upgrade |
+| `POST /mode NONE` on 1.9.3 | PASS | `ok:true`, `mode:NONE`, `ip:""`, `msg:"No proxy (NONE)."` |
+| The doctor on a direct connection | **PASS (was FAIL)** | `POST /fix` answered `ok:true` with `2401:4900:88b1:60ee:17ae:b827:6707:b158` and the change history stayed at ten rows. On 0.1.4 the same call wrote a `NONE ok:true` row |
+| `POST /mode WARP` keeps the reason | **PASS (was FAIL)** | `ok:false` and `note` = `The WARP tunnel stopped as soon as it started: Interface state was Down, requested Up, now Down / permission denied`. On 0.1.4 this sentence existed only in the notification |
+| The card during a WARP switch, 1.9.4 | **PASS (was FAIL)** | `WARP: checking the exit` at every sample from `t+6s` to `t+81s`, then `WARP did not answer` with a **Last step** row carrying the sentence above. 1.9.3 said `WARP connected` for the same two minutes |
+| Restoring URnetwork | PASS | `POST /mode URNETWORK` answered `ok:true`; final state `mode=URNETWORK ip=192.210.142.122`, `engine=true` |
+
+## WARP's actual failure, now on the record
+
+It is not the network and it is not the route list. The userspace WireGuard
+interface is refused on this device: `Interface state was Down, requested Up, now
+Down / permission denied`. That is the tunnel code on Android 17, which is why
+1.9.3 can only report it and the next engine tag has to fix it. The
+addressless-switch probe is unit-tested; on this phone WARP fails before it
+reaches that path, so the probe was not exercised on hardware.
+
+## What this pass found in the app
+
+The engine did its job on the first tap and the card lied anyway. `routeHeadline`
+returned `"<mode> connected"` for any mode that was not `NONE`, so a failed WARP
+switch read `WARP connected` next to `not checked yet`. 1.9.4 makes the address
+the proof: no address and a reason means `did not answer`, no address and no
+reason means `checking the exit`, and **Last step** shows whenever there is no
+address. `docs/evidence/oneplus-11r-194/` holds the failed card and a connected
+one.
+
+## Owed to the next engine tag
+
+- A successful switch does not clear the previous failure note, so `Last step`
+  keeps the last failure even after a later route connects. Hidden while the
+  route has an address, visible with Full status detail.
+- The history keeps duplicates: four `URNETWORK ok:true` rows for the same
+  address. A row per action is honest, but identical consecutive rows are noise.
+- WARP, as above.
+
+## Not run on this release
+
+Proxy, SOCKS5, Download a list, Tor through Orbot, and the Psiphon/Lantern/
+Mullvad/Windscribe rows still cannot run here: no proxy server, no list URL, no
+Orbot, no VPN apps installed. Battery-per-hour and storage growth are not
+measurable on a USB-powered, non-debuggable release build.
