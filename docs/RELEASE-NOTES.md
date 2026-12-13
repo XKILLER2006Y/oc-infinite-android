@@ -1,3 +1,20 @@
+# OC Infinite 1.9.7 - a new address retires its progress line
+
+Found on the phone while proving 1.9.6: a successful **new address** on WARP
+left the panel saying
+
+> Changing WARP IP - attempt 1/15.
+
+The progress note was the newest thing written, so **Last step** kept showing it
+after the address had already changed. `/mode` already wrote a connected line on
+success; that line now has one helper, and `/new-ip` uses it too:
+
+> WARP connected: 2a09:bac1:36a0:18::3b6:2c
+
+`infinite-v0.1.8` carries the fix and nothing else.
+
+---
+
 # OC Infinite 1.9.6 - WARP binds, and 1.9.5's guess is retracted
 
 1.9.5 said WARP needed root and routed the tunnel through `su`. On the phone
