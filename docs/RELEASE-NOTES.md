@@ -1,3 +1,46 @@
+# OC Infinite 1.9.5 - WARP runs on the phone
+
+1.9.4 made the card tell the truth, and the truth was one line in
+`warp-direct.log`:
+
+> Unable to update bind: permission denied
+
+Not the network, not the endpoint, not the route list. Android refuses the
+tunnel's UDP bind to an app uid, the interface goes `Down`, and WARP never
+carries a byte. The same binary as root brings it `Up` and answers `warp=on`
+through its proxy with an exit address in the phone's own country.
+
+## The tunnel runs through root when the phone has it
+
+`infinite-v0.1.6` asks `su` once per daemon process. When the phone grants it,
+the tunnel is spawned through it with `exec`, so the process keeps the tunnel's
+pid: **Stop** kills the tunnel rather than a wrapper, and the pid checks that
+guard a double start still see the real process. An unanswered prompt is not
+allowed to hang a switch — the probe gives up after four seconds, the grant
+sticks once given, and the next tap takes the root path.
+
+## A phone without root gets told what to do
+
+The engine keeps the tunnel's own words and attaches the next step:
+
+> WARP needs root on this phone: Android refuses the tunnel's network bind to an
+> app (permission denied). Grant this app root, or pick another route. The
+> tunnel said: `Unable to update bind: permission denied`
+
+That is the honest shape of this release. WARP on Android is a root feature
+until a `VpnService` implementation exists, and a `VpnService` routes the whole
+phone through the app rather than only the engine, so it is a different feature
+and not a patch to this one.
+
+## Two findings from the 1.9.4 read, fixed here
+
+- A successful switch now notes `URNETWORK connected: <address>`, so **Last
+  step** stops showing a failure the next route already retired.
+- An identical repeat of the newest history row is no longer written. Four
+  `URNETWORK ok:true` rows for one address was noise, not a record.
+
+---
+
 # OC Infinite 1.9.4 - a mode is not a route
 
 1.9.3 shipped the engine that refuses to lie: a switch that answers without an
