@@ -104,6 +104,55 @@ class InfiniteStateTest {
     }
 
     @Test
+    fun `auto jb reads its presets and its switch`() {
+        val md = AgentsMdState.fromJson(
+            JSONObject(
+                """
+                {"ok":true,"enabled":true,"custom":true,"content":"# Rules","default":"",
+                 "max":750000,"maxPresets":20,"file":"/files/agents-md/AGENTS.md",
+                 "localFolder":"/files/agents-md/custom","active":"repo:brief",
+                 "bundled":[{"id":"repo:brief","name":"Brief","length":120}],
+                 "presets":[{"id":"1","name":"Mine","length":42}]}
+                """.trimIndent(),
+            ),
+        )
+        assertTrue(md.enabled)
+        assertTrue(md.custom)
+        assertEquals("# Rules", md.content)
+        assertEquals(750000, md.max)
+        assertEquals("repo:brief", md.active)
+        assertEquals(1, md.bundled.size)
+        assertEquals("Brief", md.bundled[0].name)
+        assertEquals(120, md.bundled[0].length)
+        assertEquals("Mine", md.presets[0].name)
+        assertEquals(42, md.presets[0].length)
+    }
+
+    @Test
+    fun `an auto jb refusal keeps the daemon's message`() {
+        val md = AgentsMdState.fromJson(
+            JSONObject("""{"ok":false,"message":"That preset is no longer there."}"""),
+        )
+        assertFalse(md.ok)
+        assertEquals("That preset is no longer there.", md.message)
+    }
+
+    @Test
+    fun `the provider lanes read back`() {
+        val lanes = ProviderStatus.fromJson(
+            JSONObject(
+                """{"deepai":true,"deepaiKey":true,"omniroute":true,"omnirouteKey":false,
+                   "omnirouteUrl":"https://router.example/v1"}""",
+            ),
+        )
+        assertTrue(lanes.deepai)
+        assertTrue(lanes.deepaiKey)
+        assertTrue(lanes.omniroute)
+        assertFalse(lanes.omnirouteKey)
+        assertEquals("https://router.example/v1", lanes.omnirouteUrl)
+    }
+
+    @Test
     fun `a bare boolean warp answer still counts as ready`() {
         assertTrue(state("""{"warp":true}""").warpReady)
         assertFalse(state("""{"warp":{"ok":false}}""").warpReady)

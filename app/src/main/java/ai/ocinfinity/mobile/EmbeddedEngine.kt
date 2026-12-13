@@ -184,6 +184,7 @@ object EngineRuntime {
                 shell = shell,
                 ptyPath = ptyPath(context),
                 infiniteGate = gate,
+                autoJb = EngineEnv.autoJbFile(home),
             ).forEach { (name, value) -> builder.environment()[name] = value }
 
             val started = builder.start()

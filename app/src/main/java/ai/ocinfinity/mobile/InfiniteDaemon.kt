@@ -308,6 +308,62 @@ object InfiniteDaemon {
     fun fetchList(context: Context, url: String): JSONObject =
         post(context, "/fetch-list", JSONObject().put("url", url), listClient)
 
+    /** `GET /agents-md`: the Auto JB instruction set and its presets. */
+    fun agentsMd(context: Context): AgentsMdState =
+        AgentsMdState.fromJson(get(context, "/agents-md"))
+
+    /**
+     * `POST /agents-md`: one action at a time, the same set the desktop dialog
+     * runs. Every call answers the whole state, so the panel never keeps its own
+     * copy of what the daemon owns.
+     */
+    fun agentsMdAction(context: Context, body: JSONObject): AgentsMdState =
+        AgentsMdState.fromJson(post(context, "/agents-md", body, shortClient))
+
+    fun setAutoJbEnabled(context: Context, on: Boolean): AgentsMdState =
+        agentsMdAction(context, JSONObject().put("action", "enabled").put("value", on))
+
+    fun setAutoJbContent(context: Context, content: String): AgentsMdState =
+        agentsMdAction(context, JSONObject().put("action", "content").put("content", content))
+
+    fun resetAutoJb(context: Context): AgentsMdState =
+        agentsMdAction(context, JSONObject().put("action", "reset"))
+
+    fun selectAutoJbPreset(context: Context, id: String): AgentsMdState =
+        agentsMdAction(context, JSONObject().put("action", "preset").put("value", id))
+
+    fun saveAutoJbPreset(context: Context, name: String, content: String): AgentsMdState =
+        agentsMdAction(
+            context,
+            JSONObject().put("action", "save").put("name", name).put("content", content),
+        )
+
+    fun deleteAutoJbPreset(context: Context, id: String): AgentsMdState =
+        agentsMdAction(context, JSONObject().put("action", "delete").put("value", id))
+
+    /** `GET /providers`: DeepAI and OmniRoute, the free lanes the desktop ships. */
+    fun providers(context: Context): ProviderStatus =
+        ProviderStatus.fromJson(get(context, "/providers"))
+
+    /** `POST /providers`: the keys the two lanes use. Empty fields stay as they were. */
+    fun saveProviders(
+        context: Context,
+        deepaiKey: String,
+        omnirouteUrl: String,
+        omnirouteKey: String,
+    ): JSONObject = post(
+        context,
+        "/providers",
+        JSONObject()
+            .put("deepaiKey", deepaiKey)
+            .put("omnirouteUrl", omnirouteUrl)
+            .put("omnirouteKey", omnirouteKey),
+        listClient,
+    )
+
+    /** `GET /diagnostics`: state, options, history and the status lines. */
+    fun diagnostics(context: Context): JSONObject = get(context, "/diagnostics")
+
     /** `POST /options`: merge the given keys into the saved options. */
     fun setOptions(context: Context, patch: JSONObject): JSONObject =
         post(context, "/options", patch, shortClient)
@@ -318,6 +374,20 @@ object InfiniteDaemon {
     /** `POST /clear-burned`: forgets the addresses already handed out. */
     fun clearBurned(context: Context): JSONObject =
         post(context, "/clear-burned", JSONObject(), shortClient)
+
+    private fun get(context: Context, path: String, client: OkHttpClient = listClient): JSONObject {
+        val request = request(context, path).get().build()
+        return runCatching {
+            client.newCall(request).execute().use { response ->
+                val text = response.body?.string().orEmpty()
+                runCatching { JSONObject(text) }.getOrElse {
+                    JSONObject().put("ok", false).put("message", "The route engine sent no answer")
+                }
+            }
+        }.getOrElse {
+            JSONObject().put("ok", false).put("message", it.message ?: it.javaClass.simpleName)
+        }
+    }
 
     private fun post(
         context: Context,
@@ -367,6 +437,84 @@ data class RouteChange(
     val ok: Boolean = false,
     val ip: String? = null,
 )
+
+/** A saved or bundled Auto JB instruction set. The content is fetched on use. */
+data class InstructionPreset(
+    val id: String,
+    val name: String,
+    val length: Int = 0,
+)
+
+/**
+ * Auto JB: the instruction set every request carries while it is on. `file` is
+ * the path the engine reads; the daemon rewrites it on every change.
+ */
+data class AgentsMdState(
+    val ok: Boolean = true,
+    val message: String = "",
+    val enabled: Boolean = false,
+    val custom: Boolean = false,
+    val content: String = "",
+    val default: String = "",
+    val max: Int = 750000,
+    val maxPresets: Int = 20,
+    val file: String = "",
+    val localFolder: String = "",
+    val active: String = "default",
+    val bundled: List<InstructionPreset> = emptyList(),
+    val presets: List<InstructionPreset> = emptyList(),
+) {
+    companion object {
+        fun fromJson(body: JSONObject): AgentsMdState = AgentsMdState(
+            ok = body.optBoolean("ok", true),
+            message = body.optString("message"),
+            enabled = body.optBoolean("enabled"),
+            custom = body.optBoolean("custom"),
+            content = body.optString("content"),
+            default = body.optString("default"),
+            max = body.optInt("max", 750000),
+            maxPresets = body.optInt("maxPresets", 20),
+            file = body.optString("file"),
+            localFolder = body.optString("localFolder"),
+            active = body.optString("active").ifBlank { "default" },
+            bundled = presets(body.optJSONArray("bundled")),
+            presets = presets(body.optJSONArray("presets")),
+        )
+
+        private fun presets(array: JSONArray?): List<InstructionPreset> {
+            if (array == null) return emptyList()
+            return (0 until array.length()).mapNotNull { index ->
+                val entry = array.optJSONObject(index) ?: return@mapNotNull null
+                val id = entry.optString("id")
+                if (id.isBlank()) return@mapNotNull null
+                InstructionPreset(
+                    id = id,
+                    name = entry.optString("name").ifBlank { id.substringAfter(':') },
+                    length = entry.optInt("length"),
+                )
+            }
+        }
+    }
+}
+
+/** The two free provider lanes the desktop writes into opencode.json. */
+data class ProviderStatus(
+    val deepai: Boolean = false,
+    val deepaiKey: Boolean = false,
+    val omniroute: Boolean = false,
+    val omnirouteKey: Boolean = false,
+    val omnirouteUrl: String = "",
+) {
+    companion object {
+        fun fromJson(body: JSONObject): ProviderStatus = ProviderStatus(
+            deepai = body.optBoolean("deepai"),
+            deepaiKey = body.optBoolean("deepaiKey"),
+            omniroute = body.optBoolean("omniroute"),
+            omnirouteKey = body.optBoolean("omnirouteKey"),
+            omnirouteUrl = body.optString("omnirouteUrl"),
+        )
+    }
+}
 
 data class InfiniteState(
     val available: Boolean = false,

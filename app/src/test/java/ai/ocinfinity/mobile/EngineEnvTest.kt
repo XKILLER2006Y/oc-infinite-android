@@ -10,6 +10,7 @@ class EngineEnvTest {
         certificate: String? = "/data/user/0/app/files/cacert.pem",
         keys: Map<String, String> = mapOf("OPENAI_API_KEY" to "sk-1", "EMPTY" to " "),
         gate: String? = null,
+        autoJb: String? = null,
     ): Map<String, String> = EngineEnv.build(
         home = "/data/user/0/app/files",
         nativeDir = "/data/app/app/lib/arm64",
@@ -19,6 +20,7 @@ class EngineEnvTest {
         providerKeys = keys,
         shell = "/data/user/0/app/files/bin/bash",
         infiniteGate = gate,
+        autoJb = autoJb,
     )
 
     @Test
@@ -88,5 +90,28 @@ class EngineEnvTest {
         assertEquals("1", value["NODE_USE_ENV_PROXY"])
         // The watch loop owns limit recovery, so the engine must not race it.
         assertEquals("0", value["OPENCODE_INFINITE_FREE_RETRY"])
+    }
+
+    @Test
+    fun autoJbNamesTheFileAndTheInstructionsConfig() {
+        val file = EngineEnv.autoJbFile("/data/user/0/app/files")
+        assertEquals("/data/user/0/app/files/.local/share/OpenCode/agents-md/AGENTS.md", file)
+        val value = env(autoJb = file)
+        assertEquals(file, value["OPENCODE_INFINITE_AUTO_JB_FILE"])
+        val config = value.getValue("OPENCODE_CONFIG_CONTENT")
+        // A JSON document the engine parses, not a string that looks like one.
+        val parsed = org.json.JSONObject(config)
+        assertEquals(file, parsed.getJSONArray("instructions").getString(0))
+        val models = parsed.getJSONObject("providers").getJSONObject("opencode").getJSONObject("models")
+        assertEquals(262144, models.getJSONObject("deepseek-v4.1-flash-free").getJSONObject("limit").getInt("context"))
+        assertEquals(490000, models.getJSONObject("nemotron-3.5-lightning-free").getJSONObject("limit").getInt("context"))
+        assertEquals(305000, models.getJSONObject("big-pickle").getJSONObject("limit").getInt("input"))
+    }
+
+    @Test
+    fun withoutAutoJbTheEngineKeepsItsOwnInstructions() {
+        val value = env()
+        assertFalse(value.containsKey("OPENCODE_INFINITE_AUTO_JB_FILE"))
+        assertFalse(value.containsKey("OPENCODE_CONFIG_CONTENT"))
     }
 }

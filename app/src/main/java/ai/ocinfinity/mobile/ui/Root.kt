@@ -85,6 +85,9 @@ fun Root(vm: AppViewModel, link: String?) {
 
     if (ui.engineSheet) EngineSheet(vm)
     if (ui.infiniteOpen) InfiniteSheet(vm)
+    if (ui.agentsMdOpen) AgentsMdSheet(vm)
+    if (ui.providersOpen) ProvidersSheet(vm)
+    if (ui.setupOpen) SetupSheet(vm)
     if (ui.settingsOpen) SettingsSheet(vm)
     if (ui.modelSheet) ModelSheet(vm)
     if (ui.agentSheet) AgentSheet(vm)

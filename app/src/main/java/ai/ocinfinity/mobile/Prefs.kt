@@ -194,6 +194,27 @@ class Prefs(context: Context) {
             sp.edit().putString("workdir", value.trim()).apply()
         }
 
+    /** The panel's status card shows every field instead of the one-word state. */
+    var infiniteVerbose: Boolean
+        get() = sp.getBoolean("infiniteVerbose", false)
+        set(value) {
+            sp.edit().putBoolean("infiniteVerbose", value).apply()
+        }
+
+    /** The panel opens with the tuning visible instead of behind "More options". */
+    var infiniteAdvanced: Boolean
+        get() = sp.getBoolean("infiniteAdvanced", false)
+        set(value) {
+            sp.edit().putBoolean("infiniteAdvanced", value).apply()
+        }
+
+    /** The first-run pass runs once; the desktop's ConnectionDialog does the same. */
+    var infiniteSetupDone: Boolean
+        get() = sp.getBoolean("infiniteSetupDone", false)
+        set(value) {
+            sp.edit().putBoolean("infiniteSetupDone", value).apply()
+        }
+
     /**
      * Provider API keys handed to the embedded engine as environment variables.
      * Sealed with an Android Keystore key, so the plain text never sits in

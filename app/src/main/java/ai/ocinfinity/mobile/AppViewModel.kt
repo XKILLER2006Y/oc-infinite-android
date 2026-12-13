@@ -78,6 +78,17 @@ data class UiState(
     val engineUpdating: Boolean = false,
     val infinite: InfiniteState = InfiniteState(),
     val infiniteBusy: Boolean = false,
+    val infiniteVerbose: Boolean = false,
+    val infiniteAdvanced: Boolean = false,
+    val agentsMd: AgentsMdState = AgentsMdState(),
+    val agentsBusy: Boolean = false,
+    val lanes: ProviderStatus = ProviderStatus(),
+    val agentsMdOpen: Boolean = false,
+    val providersOpen: Boolean = false,
+    val setupOpen: Boolean = false,
+    val tunnels: List<RouteExtras.Tunnel> = emptyList(),
+    val vpnActive: Boolean = false,
+    val orbotReady: Boolean = false,
     val terminalOpen: Boolean = false,
     val terminalRevision: Long = 0L,
     val terminalConnected: Boolean = false,
@@ -125,6 +136,8 @@ class AppViewModel @JvmOverloads constructor(
     private var engineStartInFlight = false
     private var credentialRepairTried = false
     private var autoStartSuppressed = false
+    private var lastHealAt = 0L
+    private var pollTick = 0
 
     var ui by mutableStateOf(initialState())
         private set
@@ -144,6 +157,12 @@ class AppViewModel @JvmOverloads constructor(
             workdir = prefs.workdir,
             terminalFont = TerminalModel.clampFont(prefs.terminalFont),
             providerKeys = prefs.providerKeys,
+            infiniteVerbose = prefs.infiniteVerbose,
+            infiniteAdvanced = prefs.infiniteAdvanced,
+            // PackageManager and ConnectivityManager are local calls; the Orbot
+            // probe opens a socket, so it lives in refreshRoutes.
+            tunnels = RouteExtras.installed(app),
+            vpnActive = RouteExtras.vpnActive(app),
         )
     }
 
@@ -1027,6 +1046,9 @@ class AppViewModel @JvmOverloads constructor(
                 if (ui.screen == Screen.Connect) probeEngine(autoStart = false)
                 if (ui.screen == Screen.Sessions && !ui.streamConnected) refreshSessions(showLoading = false)
                 if (ui.infiniteOpen) refreshInfinite()
+                // Every fourth tick is the desktop's 20-second health pass; the
+                // repair itself is rate-limited to once every two minutes.
+                if (++pollTick % 4 == 0) healRouteIfNeeded()
             }
         }
     }
@@ -1192,10 +1214,58 @@ class AppViewModel @JvmOverloads constructor(
     }
 
     fun openInfinite() {
+        // The desktop opens its ConnectionDialog once on a new install. The
+        // phone's version is one page: what works here, and one tap to use it.
+        if (!prefs.infiniteSetupDone) {
+            ui = ui.sheet("setup").copy(setupOpen = true)
+            refreshRoutes()
+            return
+        }
+        showInfinite()
+    }
+
+    private fun showInfinite() {
         ui = ui.sheet("infinite")
         measureLatency()
         loadUsage()
         refreshInfinite()
+        refreshRoutes()
+    }
+
+    /** What this phone can route through right now: VPN apps, Orbot, the VPN flag. */
+    fun refreshRoutes() {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val found = withContext(Dispatchers.IO) {
+                Triple(
+                    RouteExtras.installed(app),
+                    RouteExtras.vpnActive(app),
+                    RouteExtras.orbotListening(),
+                )
+            }
+            ui = ui.copy(tunnels = found.first, vpnActive = found.second, orbotReady = found.third)
+        }
+    }
+
+    fun openSetup() {
+        ui = ui.sheet("setup").copy(setupOpen = true)
+        refreshRoutes()
+    }
+
+    fun closeSetup(skip: Boolean = false) {
+        prefs.infiniteSetupDone = true
+        ui = ui.copy(setupOpen = false)
+        if (skip) return
+        showInfinite()
+    }
+
+    /** One tap on the first-run page: Auto, Auto-rotate armed. */
+    fun setupAuto() {
+        prefs.infiniteSetupDone = true
+        ui = ui.copy(setupOpen = false)
+        setInfiniteAutoRotate(true)
+        setInfiniteMode("AUTO")
+        toast("Auto is armed; the first request picks the route.")
     }
 
     /** Reads the route engine's live state for the Infinite panel. */
@@ -1426,6 +1496,215 @@ class AppViewModel @JvmOverloads constructor(
         refreshSessions(showLoading = false)
     }
 
+    // ---- Infinite: parity surfaces ----
+
+    /** The status card's full detail, the desktop's "Full detail" switch. */
+    fun setInfiniteVerbose(on: Boolean) {
+        prefs.infiniteVerbose = on
+        ui = ui.copy(infiniteVerbose = on)
+    }
+
+    /** The panel opens with the tuning visible; the desktop's Advanced mode. */
+    fun setInfiniteAdvanced(on: Boolean) {
+        prefs.infiniteAdvanced = on
+        ui = ui.copy(infiniteAdvanced = on)
+    }
+
+    /** Opens a tunnel app: an Android VPN is switched on there, not from here. */
+    fun openTunnel(pkg: String) {
+        if (!RouteExtras.open(getApplication(), pkg)) toast("That app could not be opened")
+    }
+
+    /**
+     * Tor on a phone is Orbot's SOCKS5 port. If Orbot is running, the SOCKS
+     * route carries it; otherwise the panel says to start it rather than
+     * switching to a route that cannot answer.
+     */
+    fun connectTor() {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val ready = withContext(Dispatchers.IO) { RouteExtras.orbotListening() }
+            ui = ui.copy(orbotReady = ready)
+            if (!ready) {
+                toast(
+                    if (RouteExtras.isInstalled(app, "org.torproject.android")) {
+                        "Start Orbot first, then choose Tor again"
+                    } else {
+                        "Install Orbot, start it, then choose Tor again"
+                    },
+                )
+                return@launch
+            }
+            // The saved list is what the SOCKS route connects through; write it
+            // and switch, so the person does not have to type a port.
+            ui = ui.copy(infiniteBusy = true)
+            val saved = withContext(Dispatchers.IO) {
+                InfiniteDaemon.setOptions(app, JSONObject().put("socks", RouteExtras.orbotSocks()))
+            }
+            val switched = withContext(Dispatchers.IO) { InfiniteDaemon.setMode(app, "SOCKS") }
+            val state = withContext(Dispatchers.IO) { InfiniteDaemon.state(app) }
+            ui = ui.copy(
+                infinite = state,
+                infiniteBusy = false,
+                toast = switched.optString("message").takeIf { it.isNotBlank() }
+                    ?: saved.optString("message").takeIf { it.isNotBlank() }
+                    ?: "Tor through Orbot",
+            )
+            if (switched.optBoolean("ok")) probeEngine()
+        }
+    }
+
+    // ---- Auto JB ----
+
+    fun openAgentsMd() {
+        ui = ui.sheet("agentsMd").copy(agentsMdOpen = true)
+        loadAgentsMd()
+    }
+
+    fun closeAgentsMd() {
+        ui = ui.copy(agentsMdOpen = false)
+    }
+
+    fun loadAgentsMd() {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val state = withContext(Dispatchers.IO) { InfiniteDaemon.agentsMd(app) }
+            ui = ui.copy(agentsMd = state)
+        }
+    }
+
+    /** Every Auto JB call answers the whole state, so the panel keeps no copy. */
+    private fun agentAction(message: String? = null, work: () -> AgentsMdState) {
+        if (ui.agentsBusy) return
+        ui = ui.copy(agentsBusy = true)
+        viewModelScope.launch {
+            val state = withContext(Dispatchers.IO) { work() }
+            ui = ui.copy(
+                agentsMd = state,
+                agentsBusy = false,
+                toast = state.message.takeIf { it.isNotBlank() }
+                    ?: message?.takeIf { state.ok },
+            )
+        }
+    }
+
+    fun setAutoJbEnabled(on: Boolean) {
+        val app = getApplication<Application>()
+        agentAction(if (on) "Auto JB on" else "Auto JB off") {
+            InfiniteDaemon.setAutoJbEnabled(app, on)
+        }
+    }
+
+    fun applyAutoJb(content: String) {
+        val app = getApplication<Application>()
+        agentAction("Applied") { InfiniteDaemon.setAutoJbContent(app, content) }
+    }
+
+    fun resetAutoJb() {
+        val app = getApplication<Application>()
+        agentAction("Cleared") { InfiniteDaemon.resetAutoJb(app) }
+    }
+
+    fun selectAutoJbPreset(id: String) {
+        val app = getApplication<Application>()
+        agentAction("Preset loaded") { InfiniteDaemon.selectAutoJbPreset(app, id) }
+    }
+
+    fun saveAutoJbPreset(name: String, content: String) {
+        if (name.isBlank() || content.isBlank()) return
+        val app = getApplication<Application>()
+        agentAction("Preset saved") { InfiniteDaemon.saveAutoJbPreset(app, name.trim(), content) }
+    }
+
+    fun deleteAutoJbPreset(id: String) {
+        val app = getApplication<Application>()
+        agentAction("Preset removed") { InfiniteDaemon.deleteAutoJbPreset(app, id) }
+    }
+
+    // ---- provider lanes ----
+
+    fun openProviders() {
+        ui = ui.sheet("providers").copy(providersOpen = true)
+        refreshProviders()
+    }
+
+    fun closeProviders() {
+        ui = ui.copy(providersOpen = false)
+    }
+
+    fun refreshProviders() {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val status = withContext(Dispatchers.IO) { InfiniteDaemon.providers(app) }
+            ui = ui.copy(lanes = status)
+        }
+    }
+
+    /**
+     * The two free lanes the desktop writes into opencode.json. The engine reads
+     * that file at start, so a change lands after a restart; the sheet says so.
+     */
+    fun saveProviderLanes(deepaiKey: String, omnirouteUrl: String, omnirouteKey: String) {
+        ui = ui.copy(infiniteBusy = true)
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val result = withContext(Dispatchers.IO) {
+                InfiniteDaemon.saveProviders(app, deepaiKey, omnirouteUrl, omnirouteKey)
+            }
+            val status = withContext(Dispatchers.IO) { InfiniteDaemon.providers(app) }
+            ui = ui.copy(
+                lanes = status,
+                infiniteBusy = false,
+                toast = result.optString("message").takeIf { it.isNotBlank() }
+                    ?: if (result.optBoolean("ok")) "Saved" else "The keys were not saved",
+            )
+        }
+    }
+
+    /** Support bundle for the route engine: its state, history, lines and logs. */
+    fun infiniteDiagnosticsText(): String {
+        val app = getApplication<Application>()
+        val body = runCatching { InfiniteDaemon.diagnostics(app).toString(2) }.getOrNull()
+            ?: "The route engine did not answer"
+        return buildString {
+            appendLine("OC Infinite route diagnostics")
+            appendLine("Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}) - ${Diagnostics.deviceLabel()}")
+            appendLine(body)
+            val daemon = InfiniteDaemon.tail(app, 40)
+            if (daemon.isNotBlank()) {
+                appendLine("--- route engine log ---")
+                appendLine(daemon)
+            }
+            val engine = engine.logTail(40)
+            if (engine.isNotBlank()) {
+                appendLine("--- engine log ---")
+                appendLine(engine)
+            }
+        }
+    }
+
+    /**
+     * The desktop heals a dead route on its own: a mode other than Direct whose
+     * proxy stopped answering is repaired at most every two minutes, but only
+     * while Auto-rotate is off — during a limit recovery the watcher owns the
+     * route and a doctor switching modes would break it.
+     */
+    private fun healRouteIfNeeded() {
+        val route = ui.infinite
+        if (!route.running || route.mode.uppercase() == "NONE") return
+        if (route.auto || route.recovering || route.rotating || ui.infiniteBusy) return
+        val now = System.currentTimeMillis()
+        if (now - lastHealAt < 120_000) return
+        lastHealAt = now
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { InfiniteDaemon.fix(app) }
+            val state = withContext(Dispatchers.IO) { InfiniteDaemon.state(app) }
+            val message = result.optString("message").takeIf { it.isNotBlank() }
+            ui = ui.copy(infinite = state, toast = if (result.optBoolean("ok")) null else message)
+        }
+    }
+
     /** Keeps the surface honest after the app was backgrounded. */
     fun onResume() {
         foreground = true
@@ -1493,6 +1772,9 @@ class AppViewModel @JvmOverloads constructor(
         serversSheet = name == "servers",
         helpOpen = name == "help",
         engineSheet = name == "engine",
+        agentsMdOpen = name == "agentsMd",
+        providersOpen = name == "providers",
+        setupOpen = name == "setup",
     )
 
     fun toast(message: String?) {

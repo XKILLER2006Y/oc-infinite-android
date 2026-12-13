@@ -61,6 +61,30 @@ object Toolchain {
  * creates the directories and symlinks it names.
  */
 object EngineEnv {
+    /**
+     * Auto JB, the instruction set every request carries. The daemon owns the
+     * content (`agents-md/AGENTS.md` under its data directory) and rewrites the
+     * file per change; the engine reads it per request, so nothing restarts.
+     */
+    fun autoJbFile(home: String): String =
+        "$home/.local/share/OpenCode/agents-md/AGENTS.md"
+
+    /**
+     * The config the desktop passes through `OPENCODE_CONFIG_CONTENT`: the Auto
+     * JB instruction path, and the context limits the free hosted models really
+     * have. Without them the engine assumes a smaller window than the provider
+     * allows and trims conversations it did not have to.
+     */
+    fun configContent(autoJbFile: String): String {
+        val path = org.json.JSONObject.quote(autoJbFile)
+        return """
+            {"instructions":[$path],"providers":{"opencode":{"models":{
+            "deepseek-v4.1-flash-free":{"limit":{"context":262144}},
+            "nemotron-3.5-lightning-free":{"limit":{"context":490000}},
+            "big-pickle":{"limit":{"context":305000,"input":305000}}}}}}
+        """.trimIndent().replace("\n", "")
+    }
+
     fun build(
         home: String,
         nativeDir: String,
@@ -71,6 +95,7 @@ object EngineEnv {
         shell: String,
         ptyPath: String? = null,
         infiniteGate: String? = null,
+        autoJb: String? = null,
     ): Map<String, String> {
         val bin = "$home/bin"
         val env = linkedMapOf(
@@ -97,6 +122,13 @@ object EngineEnv {
         // The engine's lazy PTY loader reads this; without it, terminals stay
         // disabled and everything else works.
         ptyPath?.let { env["OPENCODE_NODE_PTY_PATH"] = it }
+        // Auto JB and the free models' real context windows. Both are what the
+        // desktop passes to the same engine; without the config the engine
+        // assumes smaller windows and never sees the instruction set.
+        autoJb?.let {
+            env["OPENCODE_INFINITE_AUTO_JB_FILE"] = it
+            env["OPENCODE_CONFIG_CONTENT"] = configContent(it)
+        }
         certificate?.let {
             env["SSL_CERT_FILE"] = it
             env["SSL_CERT_DIR"] = File(it).parent.orEmpty()

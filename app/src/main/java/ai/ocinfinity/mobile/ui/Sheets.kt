@@ -71,6 +71,7 @@ import ai.ocinfinity.mobile.Fmt
 import ai.ocinfinity.mobile.InfiniteState
 import ai.ocinfinity.mobile.ModelInfo
 import ai.ocinfinity.mobile.ProviderKeys
+import ai.ocinfinity.mobile.RouteExtras
 import ai.ocinfinity.mobile.ServerConfig
 import ai.ocinfinity.mobile.UiState
 
@@ -188,7 +189,8 @@ fun InfiniteSheet(vm: AppViewModel) {
     val ui = vm.ui
     val info = ui.info
     val route = ui.infinite
-    var advanced by remember { mutableStateOf(false) }
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    var advanced by remember(ui.infiniteAdvanced) { mutableStateOf(ui.infiniteAdvanced) }
     Sheet(onDismiss = { vm.closeInfinite() }) {
         SheetHeader(
             title = "Infinite",
@@ -222,15 +224,18 @@ fun InfiniteSheet(vm: AppViewModel) {
                 InfoRow("Exit IP", route.ip ?: "not checked yet", mono = true)
                 InfoRow("Auto-rotate", if (route.auto) "armed" else "off")
                 InfoRow("Engine link", if (route.engine) "connected" else "offline")
-                InfoRow("Tunnel", if (route.warpReady) "wireproxy ready" else "not in this build")
-                if (route.tokens.allTime.total > 0L) {
-                    InfoRow(
-                        "Tokens",
-                        "total ${Fmt.tokens(route.tokens.allTime.total)} - this IP ${Fmt.tokens(route.tokens.ipTokens.total)}",
-                    )
+                if (ui.infiniteVerbose) {
+                    InfoRow("Tunnel", if (route.warpReady) "wireproxy ready" else "not in this build")
+                    InfoRow("Auto route", if (route.autoRoute) "Auto picked it" else "picked by name")
+                    if (route.tokens.allTime.total > 0L) {
+                        InfoRow(
+                            "Tokens",
+                            "total ${Fmt.tokens(route.tokens.allTime.total)} - this IP ${Fmt.tokens(route.tokens.ipTokens.total)}",
+                        )
+                    }
+                    if (route.note.isNotBlank()) InfoRow("Last step", route.note)
+                    route.detail?.let { InfoRow("Detail", it) }
                 }
-                if (route.note.isNotBlank()) InfoRow("Last step", route.note)
-                route.detail?.let { InfoRow("Detail", it) }
             }
         }
 
@@ -267,11 +272,77 @@ fun InfiniteSheet(vm: AppViewModel) {
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "Auto tries WARP first and keeps the first route that connects. Psiphon, Lantern, Tor, Mullvad and Windscribe need a tunnel program only the desktop installer carries, so they are not offered here.",
+                text = "Auto tries WARP first and keeps the first route that connects.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 lineHeight = 16.sp,
             )
+
+            // The desktop's Psiphon, Lantern, Tor, Mullvad and Windscribe are
+            // programs it ships. Here the app is the program, so the panel shows
+            // what this phone already has and what it would do.
+            Spacer(Modifier.height(10.dp))
+            SectionLabel("on this phone")
+            Text(
+                text = RouteExtras.EXPLAINER,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                lineHeight = 16.sp,
+            )
+            if (ui.tunnels.isEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "No tunnel app found. Install Orbot for Tor, or a VPN app whose routes you trust; the engine then follows it.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    lineHeight = 16.sp,
+                )
+            } else {
+                ui.tunnels.forEach { tunnel ->
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(tunnel.name, style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                text = tunnel.note,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                lineHeight = 15.sp,
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        if (tunnel.id == "TOR") {
+                            OutlinedButton(
+                                onClick = { vm.connectTor() },
+                                shape = RoundedCornerShape(12.dp),
+                                enabled = !ui.infiniteBusy,
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp),
+                                modifier = Modifier.height(34.dp),
+                            ) {
+                                Text(if (ui.orbotReady) "Use Tor" else "Check", fontSize = 12.sp)
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = { vm.openTunnel(tunnel.pkg) },
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp),
+                                modifier = Modifier.height(34.dp),
+                            ) {
+                                Text("Open", fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+            }
+            if (ui.vpnActive) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "A VPN app is active: every app on the phone, including this one, is already going through it.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    lineHeight = 15.sp,
+                )
+            }
 
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -323,12 +394,60 @@ fun InfiniteSheet(vm: AppViewModel) {
                 enabled = !ui.infiniteBusy,
             ) { vm.setInfiniteAutoRotate(it) }
 
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { vm.openAgentsMd() },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Auto JB", maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = { vm.openProviders() },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Provider lanes", maxLines = 1)
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { vm.openSetup() },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Set up", maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(vm.infiniteDiagnosticsText()))
+                        vm.toast("Route diagnostics copied")
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Copy diagnostics", maxLines = 1)
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Auto JB carries an instruction set on every request. Provider lanes are the free DeepAI and OmniRoute models the desktop ships. Both are also in Settings.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                lineHeight = 16.sp,
+            )
+
             Spacer(Modifier.height(10.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { advanced = !advanced },
+                    .clickable {
+                        advanced = !advanced
+                        vm.setInfiniteAdvanced(advanced)
+                    },
             ) {
                 Text(
                     text = if (advanced) "Fewer options" else "More options",
@@ -339,6 +458,14 @@ fun InfiniteSheet(vm: AppViewModel) {
             }
 
             if (advanced) {
+                Spacer(Modifier.height(10.dp))
+                SwitchRow(
+                    title = "Full status detail",
+                    hint = "The card shows the tunnel, the route Auto picked, token totals and the last step. Off keeps it to the mode and the address.",
+                    checked = ui.infiniteVerbose,
+                    enabled = true,
+                ) { vm.setInfiniteVerbose(it) }
+
                 Spacer(Modifier.height(10.dp))
                 OptionField(
                     label = "Exit country",
@@ -602,6 +729,7 @@ private fun OptionField(
     placeholder: String,
     lines: Int = 1,
     mono: Boolean = false,
+    secret: Boolean = false,
     onSave: (String) -> Unit,
 ) {
     var draft by remember(label, saved) { mutableStateOf(saved) }
@@ -628,11 +756,333 @@ private fun OptionField(
             textStyle = MaterialTheme.typography.bodySmall.copy(
                 fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default,
             ),
+            visualTransformation = if (secret) {
+                PasswordVisualTransformation()
+            } else {
+                androidx.compose.ui.text.input.VisualTransformation.None
+            },
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 6.dp)
                 .onFocusChanged { state -> if (!state.isFocused && draft != saved) onSave(draft) },
+        )
+    }
+}
+
+/**
+ * Auto JB: an instruction set every request carries while it is on, with the
+ * presets the desktop dialog edits. The daemon owns the content; this sheet
+ * only shows what it answers.
+ */
+@Composable
+fun AgentsMdSheet(vm: AppViewModel) {
+    val ui = vm.ui
+    val state = ui.agentsMd
+    var draft by remember(state.active, state.enabled, state.content) { mutableStateOf(state.content) }
+    var name by remember { mutableStateOf("") }
+    Sheet(onDismiss = { vm.closeAgentsMd() }) {
+        SheetHeader(
+            title = "Auto JB",
+            subtitle = "A custom project instruction set every request carries while it is on, separate from the workspace AGENTS.md.",
+            kicker = "instructions",
+        )
+
+        SwitchRow(
+            title = if (state.enabled) "On: every request carries it" else "Off: nothing is added",
+            hint = "The daemon writes the file the engine reads before each request, so a change needs no restart.",
+            checked = state.enabled,
+            enabled = !ui.agentsBusy,
+        ) { vm.setAutoJbEnabled(it) }
+
+        Spacer(Modifier.height(12.dp))
+        SectionLabel("presets")
+        if (state.bundled.isEmpty() && state.presets.isEmpty()) {
+            Text(
+                text = "No presets yet. Save one below, or drop a .md file in the daemon's custom folder.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                lineHeight = 18.sp,
+            )
+        }
+        val chips = buildList {
+            add("default" to "Default")
+            state.bundled.forEach { add(it.id to it.name) }
+            state.presets.forEach { add(it.id to it.name) }
+        }
+        chips.chunked(2).forEach { pair ->
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                pair.forEach { (id, label) ->
+                    Chip(
+                        label = label,
+                        selected = state.active == id,
+                        onClick = { vm.selectAutoJbPreset(id) },
+                    )
+                }
+            }
+        }
+        if (state.localFolder.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Your own presets: put .md files in ${state.localFolder}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontFamily = FontFamily.Monospace,
+                lineHeight = 15.sp,
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+        SectionLabel("instruction set")
+        OutlinedTextField(
+            value = draft,
+            onValueChange = { if (it.length <= state.max) draft = it },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(190.dp),
+            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+            shape = RoundedCornerShape(14.dp),
+            placeholder = { Text("Rules the model should follow, in Markdown.", fontSize = 12.sp) },
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "${draft.length} / ${state.max}",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontFamily = FontFamily.Monospace,
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = { vm.applyAutoJb(draft) },
+                shape = RoundedCornerShape(14.dp),
+                enabled = !ui.agentsBusy && draft.isNotBlank(),
+            ) { Text("Apply") }
+            OutlinedButton(
+                onClick = { draft = state.content },
+                shape = RoundedCornerShape(14.dp),
+                enabled = !ui.agentsBusy,
+            ) { Text("Discard") }
+            OutlinedButton(
+                onClick = {
+                    vm.resetAutoJb()
+                    draft = ""
+                },
+                shape = RoundedCornerShape(14.dp),
+                enabled = !ui.agentsBusy,
+            ) { Text("Clear") }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        SectionLabel("save as a preset")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { if (it.length <= 80) name = it },
+                placeholder = { Text("Name this instruction set", fontSize = 13.sp) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            Button(
+                onClick = {
+                    vm.saveAutoJbPreset(name, draft)
+                    name = ""
+                },
+                shape = RoundedCornerShape(14.dp),
+                enabled = !ui.agentsBusy && name.isNotBlank() && draft.isNotBlank(),
+            ) { Text("Save") }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "${state.presets.size} of ${state.maxPresets} saved. Saving the same name replaces it.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        state.presets.forEach { preset ->
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(preset.name, style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        text = "${preset.length} characters",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                TextButton(
+                    onClick = { vm.selectAutoJbPreset(preset.id) },
+                    enabled = !ui.agentsBusy,
+                ) { Text("Use") }
+                TextButton(
+                    onClick = { vm.deleteAutoJbPreset(preset.id) },
+                    enabled = !ui.agentsBusy,
+                ) { Text("Remove") }
+            }
+        }
+        if (state.message.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = state.message,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (state.file.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Engine reads ${state.file}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontFamily = FontFamily.Monospace,
+                lineHeight = 15.sp,
+            )
+        }
+        if (ui.agentsBusy) {
+            Spacer(Modifier.height(6.dp))
+            Text("Working.", style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+/** The desktop's DeepAI and OmniRoute lanes: the free providers it writes into opencode.json. */
+@Composable
+fun ProvidersSheet(vm: AppViewModel) {
+    val ui = vm.ui
+    val lanes = ui.lanes
+    var deepai by remember { mutableStateOf("") }
+    var omniUrl by remember(lanes.omnirouteUrl) { mutableStateOf(lanes.omnirouteUrl) }
+    var omniKey by remember { mutableStateOf("") }
+    Sheet(onDismiss = { vm.closeProviders() }) {
+        SheetHeader(
+            title = "Provider lanes",
+            subtitle = "The free provider lanes the desktop writes into the engine's opencode.json, and the keys they use.",
+            kicker = "providers",
+        )
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(18.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(Modifier.padding(14.dp)) {
+                InfoRow("DeepAI", if (lanes.deepai) "installed" else "not in the config")
+                InfoRow("DeepAI key", if (lanes.deepaiKey) "saved" else "none")
+                InfoRow("OmniRoute", if (lanes.omniroute) "installed" else "not in the config")
+                InfoRow("OmniRoute key", if (lanes.omnirouteKey) "saved" else "none")
+                InfoRow("OmniRoute URL", lanes.omnirouteUrl.ifBlank { "default" }, mono = true)
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = "The lanes are written from the profile compiled into the route engine, so every install gets the same models. A key is optional for DeepAI; OmniRoute needs its URL and key.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            lineHeight = 18.sp,
+        )
+        Spacer(Modifier.height(12.dp))
+        SectionLabel("keys")
+        OptionField(
+            label = "DeepAI key",
+            hint = "Paste a key when you have one. Empty keeps what is saved.",
+            saved = deepai,
+            placeholder = "DeepAI API key",
+            mono = true,
+            secret = true,
+        ) { deepai = it }
+        Spacer(Modifier.height(8.dp))
+        OptionField(
+            label = "OmniRoute URL",
+            hint = "The router's base URL, for example https://router.example/v1.",
+            saved = omniUrl,
+            placeholder = "https://router.example/v1",
+            mono = true,
+        ) { omniUrl = it }
+        Spacer(Modifier.height(8.dp))
+        OptionField(
+            label = "OmniRoute key",
+            hint = "Empty keeps what is saved.",
+            saved = omniKey,
+            placeholder = "router key",
+            mono = true,
+            secret = true,
+        ) { omniKey = it }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = { vm.saveProviderLanes(deepai, omniUrl, omniKey) },
+                shape = RoundedCornerShape(14.dp),
+                enabled = !ui.infiniteBusy,
+            ) { Text("Save keys") }
+            OutlinedButton(
+                onClick = { vm.restartEngine() },
+                shape = RoundedCornerShape(14.dp),
+            ) { Text("Restart engine") }
+            OutlinedButton(
+                onClick = { vm.refreshProviders() },
+                shape = RoundedCornerShape(14.dp),
+            ) { Text("Refresh") }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "The engine reads opencode.json at start, so the models appear after a restart.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            lineHeight = 16.sp,
+        )
+    }
+}
+
+/** First run: what works here, and one tap to use it. The desktop's ConnectionDialog. */
+@Composable
+fun SetupSheet(vm: AppViewModel) {
+    val ui = vm.ui
+    Sheet(onDismiss = { vm.closeSetup(skip = true) }) {
+        SheetHeader(
+            title = "Set it up",
+            subtitle = "One pass over what this phone can route through, then Auto does the work.",
+            kicker = "first run",
+        )
+        Text(
+            text = "Auto tries Cloudflare WARP first (built into the APK), then URnetwork. When the free model answers limit, the engine changes the address and resumes the same chat.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            lineHeight = 18.sp,
+        )
+        Spacer(Modifier.height(10.dp))
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(18.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(Modifier.padding(14.dp)) {
+                InfoRow("Route engine", if (ui.infinite.available) "in this build" else "missing")
+                InfoRow("Auto-rotate", if (ui.infinite.auto) "armed" else "off")
+                InfoRow("Tunnel apps", ui.tunnels.joinToString(", ") { it.name }.ifBlank { "none found" })
+                InfoRow("System VPN", if (ui.vpnActive) "active" else "off")
+                InfoRow("Orbot", if (ui.orbotReady) "answers on 9050" else "not running")
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Button(
+            onClick = { vm.setupAuto() },
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Use Auto") }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(
+            onClick = { vm.closeSetup(skip = true) },
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("I will pick a route myself") }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "You can reopen this from the panel's Set up button.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -745,6 +1195,42 @@ fun SettingsSheet(vm: AppViewModel) {
             kicker = "preferences",
         )
 
+        SectionLabel("route engine")
+        Spacer(Modifier.height(8.dp))
+        SwitchRow(
+            title = "Full status detail",
+            hint = "The Infinite card shows the tunnel, the route Auto picked, token totals and the last step.",
+            checked = ui.infiniteVerbose,
+            enabled = true,
+        ) { vm.setInfiniteVerbose(it) }
+        Spacer(Modifier.height(4.dp))
+        SwitchRow(
+            title = "Open the panel with the tuning visible",
+            hint = "The desktop's Advanced mode: the panel starts with every option instead of behind More options.",
+            checked = ui.infiniteAdvanced,
+            enabled = true,
+        ) { vm.setInfiniteAdvanced(it) }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = { vm.openAgentsMd() },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(1f),
+            ) { Text("Auto JB", maxLines = 1) }
+            OutlinedButton(
+                onClick = { vm.openProviders() },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(1f),
+            ) { Text("Provider lanes", maxLines = 1) }
+        }
+        Spacer(Modifier.height(6.dp))
+        OutlinedButton(
+            onClick = { vm.openSetup() },
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Run the first-run setup again") }
+
+        Spacer(Modifier.height(18.dp))
         SectionLabel("appearance")
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

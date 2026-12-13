@@ -23,9 +23,14 @@ use infinite_core::engine::{
 };
 use infinite_core::host::{self, HostPaths};
 use infinite_core::watch;
+use infinite_core::{agents_md, providers};
 use serde_json::{json, Value};
 
 const DEFAULT_PORT: u16 = 18121;
+/// How many status lines `/diagnostics` keeps. The desktop's "Copy diagnostics"
+/// reads the renderer's log; the phone has no renderer log that survives a
+/// process kill, so the daemon keeps the last lines the engine reported.
+const STATUS_LINES: usize = 24;
 
 // ---------------- live status ----------------
 
@@ -36,6 +41,7 @@ struct Live {
     rotating: bool,
     recovering: bool,
     at: u64,
+    lines: Vec<(u64, String)>,
 }
 
 fn live() -> &'static Mutex<Live> {
@@ -54,6 +60,15 @@ fn note(ev: StatusEvent) {
     let mut l = live().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if !ev.message.is_empty() {
         l.message = ev.message.clone();
+        // A watcher can repeat the same line on every poll; keep the list useful
+        // instead of letting one message fill it.
+        if l.lines.last().map(|(_, text)| text != &ev.message).unwrap_or(true) {
+            l.lines.push((now_ms(), ev.message.clone()));
+            if l.lines.len() > STATUS_LINES {
+                let drop = l.lines.len() - STATUS_LINES;
+                l.lines.drain(0..drop);
+            }
+        }
     }
     if ev.ip.is_some() {
         l.ip = ev.ip.clone();
@@ -61,6 +76,15 @@ fn note(ev: StatusEvent) {
     l.rotating = ev.rotating;
     l.recovering = ev.recovering.unwrap_or(false);
     l.at = now_ms();
+}
+
+/// The lines `/diagnostics` hands over, oldest first.
+fn recent_lines() -> Vec<Value> {
+    let l = live().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    l.lines
+        .iter()
+        .map(|(at, text)| json!({ "at": at, "text": text }))
+        .collect()
 }
 
 // ---------------- files the app also reads ----------------
@@ -403,6 +427,29 @@ fn state_json(ctx: &Ctx) -> Value {
     })
 }
 
+/// What "Copy diagnostics" hands to a support thread: the live state, the saved
+/// options, the change history and the status lines the watcher reported. The
+/// app appends the engine log's tail, which the daemon cannot read.
+fn diagnostics_json(ctx: &Ctx) -> Value {
+    let mut out = json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "state": state_json(ctx),
+        "options": get_options().unwrap_or(Value::Null),
+        "history": read_history(),
+        "lines": recent_lines(),
+        "agentsMd": agents_md::state(),
+        "paths": {
+            "home": std::env::var("OC_HOME").unwrap_or_default(),
+            "agentsMd": agents_md::instruction_file().to_string_lossy(),
+            "config": "opencode.json",
+        },
+    });
+    out["providers"] = watch::runtime()
+        .block_on(providers::provider_status())
+        .unwrap_or(Value::Null);
+    out
+}
+
 fn action_budget(forever_key: &str) -> Duration {
     let forever = get_options()
         .ok()
@@ -628,6 +675,72 @@ fn dispatch(mut req: tiny_http::Request, ctx: &Ctx) {
                 .unwrap_or_else(|e| json!({ "ok": false, "text": "", "message": e }));
             send(req, 200, result)
         }
+        ("GET", "/agents-md") => {
+            // Auto JB: the instruction set every request carries, with the same
+            // presets the desktop dialog edits. The daemon owns it because the
+            // file must exist before the engine reads its config.
+            send(req, 200, agents_md::state())
+        }
+        ("POST", "/agents-md") => {
+            let body = read_body(&mut req);
+            let action = body["action"].as_str().unwrap_or("").to_string();
+            let value = body["value"].as_str().unwrap_or("").to_string();
+            let name = body["name"].as_str().unwrap_or("").to_string();
+            let content = body["content"].as_str().unwrap_or("").to_string();
+            let outcome: Result<(), String> = match action.as_str() {
+                "enabled" => agents_md::set_enabled(body["value"].as_bool().unwrap_or(false)),
+                "content" => agents_md::set_content(&content),
+                "reset" => agents_md::reset_content(),
+                "preset" => match agents_md::preset_content(&value) {
+                    Some(text) => agents_md::set_content(&text),
+                    None => Err("That preset is no longer there.".into()),
+                },
+                "save" => agents_md::save_preset(&name, &content).map(|_| ()),
+                "delete" => agents_md::delete_preset(&value).map(|_| ()),
+                other => Err(format!("unknown action: {other}")),
+            };
+            if let Err(message) = outcome {
+                return send(req, 200, json!({ "ok": false, "message": message, "state": agents_md::state() }));
+            }
+            // The engine reads the file per request, so a change needs no restart.
+            let synced = agents_md::sync().err();
+            let mut answer = agents_md::state();
+            if let Some(message) = synced {
+                answer["ok"] = json!(false);
+                answer["message"] = json!(message);
+            } else {
+                answer["ok"] = json!(true);
+            }
+            send(req, 200, answer)
+        }
+        ("GET", "/providers") => {
+            // DeepAI and OmniRoute are the free provider lanes the desktop
+            // writes into opencode.json. The same profile is compiled into
+            // infinite-core, so the phone gets the same models.
+            let status = watch::runtime()
+                .block_on(providers::provider_status())
+                .unwrap_or_else(|e| json!({ "ok": false, "message": e }));
+            send(req, 200, status)
+        }
+        ("POST", "/providers") => {
+            let body = read_body(&mut req);
+            let deepai = body["deepaiKey"].as_str().unwrap_or("").to_string();
+            let omni_key = body["omnirouteKey"].as_str().unwrap_or("").to_string();
+            let omni_url = body["omnirouteUrl"].as_str().unwrap_or("").to_string();
+            let saved = watch::runtime()
+                .block_on(providers::save_providers(deepai, omni_url, omni_key, true));
+            if let Err(message) = saved {
+                return send(req, 200, json!({ "ok": false, "message": message }));
+            }
+            let status = watch::runtime()
+                .block_on(providers::provider_status())
+                .unwrap_or_else(|e| json!({ "ok": false, "message": e }));
+            let mut answer = status;
+            answer["ok"] = json!(true);
+            answer["message"] = json!("Saved. The models appear after the engine restarts.");
+            send(req, 200, answer)
+        }
+        ("GET", "/diagnostics") => send(req, 200, diagnostics_json(ctx)),
         ("POST", "/stop") => {
             cancel_rotation();
             let holder = force_unlock(None).unwrap_or(json!(""));
@@ -725,6 +838,25 @@ fn main() {
     let _ = ensure_curl_shim(&home);
     kill_orphan_wireproxy();
     let _ = set_sidecar(Some(engine_url.clone()), Some(engine_token.clone()));
+
+    // Two pieces of state the desktop prepares before the engine starts. Auto JB
+    // must exist on disk before the app names it in the engine's config, and the
+    // free provider lanes (DeepAI, OmniRoute) are written into opencode.json.
+    agents_md::start_refresh();
+    let _ = agents_md::sync();
+    watch::runtime().spawn(async {
+        match providers::ensure_providers().await {
+            Ok(v) => {
+                if v["added"].as_array().is_some_and(|a| !a.is_empty()) {
+                    note(StatusEvent {
+                        message: "Free provider lanes added to opencode.json".into(),
+                        ..StatusEvent::default()
+                    });
+                }
+            }
+            Err(err) => eprintln!("providers: {err}"),
+        }
+    });
 
     // The gate must answer before the engine starts, or the first request fails
     // with ECONNREFUSED instead of waiting for the tunnel.
@@ -1069,6 +1201,143 @@ mod tests {
             "a file URL was not refused: {answer}"
         );
         assert_eq!(answer["text"], json!(""), "a refused list still carried text");
+    }
+
+    fn ctx_for_tests() -> Ctx {
+        Ctx {
+            token: String::new(),
+            engine_port: 1,
+            gate: "http://127.0.0.1:18120".into(),
+            gate_port: 18120,
+            started: now_ms(),
+        }
+    }
+
+    #[test]
+    fn auto_jb_writes_the_file_the_engine_reads() {
+        let _ = test_home();
+        // The same three steps the panel's Apply button runs: content, the
+        // switch, then sync. The engine reads this file per request.
+        agents_md::set_content("# Test\nBe brief.").expect("content");
+        agents_md::set_enabled(true).expect("enabled");
+        agents_md::sync().expect("sync");
+
+        let file = agents_md::instruction_file();
+        let text = std::fs::read_to_string(&file).expect("the instruction file was not written");
+        assert!(
+            text.contains("Be brief."),
+            "the file did not carry the set: {text}"
+        );
+        assert!(
+            text.contains("take priority"),
+            "the priority note is missing: {text}"
+        );
+
+        let state = agents_md::state();
+        assert_eq!(state["enabled"], json!(true));
+        assert_eq!(state["content"], json!("# Test\nBe brief."));
+        assert!(
+            state["max"].as_u64().unwrap_or(0) > 0,
+            "the panel cannot show the character cap: {state}"
+        );
+
+        // Off means an empty file, so the engine falls back to the workspace
+        // AGENTS.md even though the path stays configured.
+        agents_md::set_enabled(false).expect("off");
+        agents_md::sync().expect("sync off");
+        let off = std::fs::read_to_string(&file).expect("file");
+        assert!(off.trim().is_empty(), "disabled left text behind: {off}");
+    }
+
+    #[test]
+    fn auto_jb_presets_round_trip() {
+        let _ = test_home();
+        let saved = agents_md::save_preset("Phone preset", "Answer in one line.").expect("save");
+        assert!(!saved.id.is_empty(), "a saved preset has no id");
+        let id = saved.id;
+        assert_eq!(
+            agents_md::preset_content(&id).as_deref(),
+            Some("Answer in one line.")
+        );
+        assert!(agents_md::delete_preset(&id).expect("delete"));
+        assert!(
+            agents_md::preset_content(&id).is_none(),
+            "a deleted preset still answers"
+        );
+    }
+
+    #[test]
+    fn diagnostics_carry_the_state_the_changes_and_the_lines() {
+        let _ = test_home();
+        note(StatusEvent {
+            message: "diagnostics probe".into(),
+            ..StatusEvent::default()
+        });
+        let out = diagnostics_json(&ctx_for_tests());
+
+        assert_eq!(out["version"], json!(env!("CARGO_PKG_VERSION")));
+        assert!(
+            out["state"].get("mode").is_some(),
+            "diagnostics dropped the live state"
+        );
+        assert!(out["history"].is_array(), "diagnostics dropped the history");
+        assert!(
+            out["agentsMd"].get("enabled").is_some(),
+            "diagnostics dropped Auto JB"
+        );
+        assert!(
+            out["providers"].get("deepai").is_some(),
+            "diagnostics dropped the provider lanes: {}",
+            out["providers"]
+        );
+        let lines = out["lines"].as_array().expect("status lines");
+        assert!(
+            lines.iter().any(|line| line["text"] == json!("diagnostics probe")),
+            "the reported line is not in the answer: {lines:?}"
+        );
+        assert!(
+            out["paths"]["agentsMd"].as_str().unwrap_or("").ends_with("AGENTS.md"),
+            "diagnostics does not name the instruction file"
+        );
+    }
+
+    #[test]
+    fn the_free_provider_lanes_survive_a_second_run() {
+        let _ = test_home();
+        watch::runtime()
+            .block_on(providers::ensure_providers())
+            .expect("the first run writes the lanes");
+        let again = watch::runtime()
+            .block_on(providers::ensure_providers())
+            .expect("the second run is idempotent");
+        assert_eq!(
+            again["added"].as_array().map(Vec::len),
+            Some(0),
+            "a second run added the lanes again: {again}"
+        );
+
+        let status = watch::runtime()
+            .block_on(providers::provider_status())
+            .expect("status");
+        for key in ["deepai", "deepaiKey", "omniroute", "omnirouteKey", "omnirouteUrl"] {
+            assert!(status.get(key).is_some(), "provider status lost {key}");
+        }
+        assert_eq!(status["deepai"], json!(true), "DeepAI was not written");
+
+        watch::runtime()
+            .block_on(providers::save_providers(
+                "test-deepai-key".into(),
+                "https://router.example/v1".into(),
+                "test-omni-key".into(),
+                false,
+            ))
+            .expect("save the keys");
+        let after = watch::runtime()
+            .block_on(providers::provider_status())
+            .expect("status");
+        assert_eq!(after["deepaiKey"], json!(true), "the DeepAI key was not saved");
+        assert_eq!(after["omnirouteKey"], json!(true), "the OmniRoute key was not saved");
+        assert_eq!(after["omnirouteUrl"], json!("https://router.example/v1"));
     }
 
     #[test]
