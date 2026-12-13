@@ -94,7 +94,7 @@ class InfiniteStateTest {
         assertEquals("203.0.113.9", route.history[0].ip)
         assertEquals(1_700_000_000_000L, route.history[0].at)
         assertFalse(route.history[1].ok)
-        assertNull(route.history[1].ip, "an empty address must not become a blank one")
+        assertNull("an empty address must not become a blank one", route.history[1].ip)
         assertEquals("AUTO", route.history[1].mode)
     }
 
