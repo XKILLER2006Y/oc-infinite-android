@@ -1,3 +1,115 @@
+# OC Infinite 1.9.0 - the desktop surfaces that fit in a phone
+
+1.8.3 closed the gap around the route itself. This release copies the rest of
+the desktop's Infinite bar: the instruction set the desktop calls Auto JB, the
+free provider lanes, the diagnostics bundle, the first-run page, the health pass
+and the advanced status switches. Where the desktop depends on a program the APK
+cannot carry, the phone uses the app that replaces it.
+
+## Auto JB
+
+The desktop's `agents_md` dialog, with its presets. The daemon writes
+`<data>/agents-md/AGENTS.md` and refreshes it when a preset file changes;
+`/agents-md` runs the same six actions the dialog does, and every change answers
+the whole state so the panel never keeps its own copy. Bundled presets plus any
+`.md` dropped in `<data>/agents-md/custom/`, a save/remove pair, and the
+character counter the desktop shows.
+
+The app half is the part the desktop got for free from `service_env()`: the
+engine is started with `OPENCODE_INFINITE_AUTO_JB_FILE` and the same
+`OPENCODE_CONFIG_CONTENT`. The first makes the engine stop adding the project and
+global `AGENTS.md` while the file has text; the second is what puts the file in
+front of every request — and it carries the free hosted models' real context
+windows (262k, 490k, 305k), which the engine would otherwise underestimate and
+trim against. Neither needs a restart when the content changes.
+
+## The free provider lanes
+
+`ensure_providers()` now runs at daemon start. The provider profile is compiled
+into `infinite-core` (`include_str!` of the desktop's `provider-profile.json`),
+so the DeepAI and OmniRoute models are written into `opencode.json` on first
+start with no extra asset, and they survive the next run — there is a host test
+for exactly that. `/providers` reports both lanes and saves their keys.
+
+The DeepAI browser login stays desktop-only: it shells out to `xdg-open` or
+`rundll32`. The sheet takes a key or a router URL directly, and the models appear
+after **Restart engine**, which is what the desktop does with the same file.
+
+## Diagnostics, one tap
+
+`GET /diagnostics` answers the live state, every saved option, the ten-entry
+change history, the last status lines the daemon kept, both provider lanes and
+the host paths. **Copy diagnostics** puts that plus the tails of `infinite.log`
+and `engine.log` on the clipboard — the bundle the checklist asks for when a
+route fails.
+
+The daemon keeps its own 24-line ring of status notes, deduplicated, so the
+bundle still says what happened when the app that watched it is gone.
+
+## The first-run page, the health pass and the switches
+
+- **First run** opens the desktop's ConnectionDialog as one page: what this
+  phone can route through, and **Use Auto**, which arms Auto-rotate and picks
+  Auto. Settings reopens it.
+- **Health pass**: the desktop checks every 20 s and repairs a dead route at most
+  every two minutes, and only while Auto-rotate is off. The app's poll does the
+  same, so a tunnel that died overnight no longer waits for a tap.
+- **Full status detail** and **Advanced** are now saved settings rather than a
+  local toggle, which is what the desktop's two switches are.
+
+## Tor and the VPN apps
+
+The desktop ships Psiphon, Lantern, Tor, Mullvad and Windscribe as programs. On a
+phone the app *is* the program:
+
+- **Tor** works when Orbot is running. Orbot exposes SOCKS5 on `127.0.0.1:9050`,
+  and the SOCKS route already knows how to use it, so **Use Tor** writes that
+  entry and switches. With Orbot stopped the panel says to start it instead of
+  switching to a dead route.
+- **Psiphon, Lantern, Mullvad, Windscribe** route every app on the phone, this one
+  included. The panel lists the ones installed, opens them, and says when a VPN
+  is active — at which point the engine needs no proxy of its own.
+
+## What is still not here, and why
+
+- **Dictation** — the desktop hooks Win+H. A phone keyboard already has voice
+  input, and an in-app recognizer would ask for a microphone permission to
+  duplicate it.
+- **Tool install** — the desktop's `toolPlan` offers to install missing CLI
+  tools. The app already probes and reports them in Settings; on Android it ships
+  them, so there is nothing to install.
+- **Look** — rainbow bar, background image, composer box, dialog opacity, window
+  size. Those are desktop window decorations.
+
+## What keeps it honest
+
+Ten daemon host tests, four of them new: Auto JB writing the file the engine
+reads, the preset round trip, `/diagnostics` carrying the state, the changes and
+the lines, and the provider lanes surviving a second run. On the JVM side,
+`EngineEnvTest` parses `OPENCODE_CONFIG_CONTENT` as JSON and asserts the
+instruction path and the three context limits, and `InfiniteStateTest` reads
+Auto JB's presets and both lanes back through their parsers.
+
+## What is pinned
+
+- route engine release `infinite-v0.1.4`
+  (arm64 `90ce03cc49403f84a37a537a42d1216090da582719c71eee7466846a1b7e0eb6`,
+  x86_64 `d9ef5b52d3f36b6e23b8e736ce82f279f7236dce6351ac299720fb6ceace6461`)
+- `infinite-core` at commit `d73724065723d054428375c37ca5acfce412f0b2`
+
+Package `1.9.0`, versionCode 14. Install over 1.8.3; the signing key is unchanged
+and no uninstall is needed.
+
+## Not hardware-verified
+
+The OnePlus 11R is still detached. The emulator matrix, the JVM tests and the ten
+daemon host tests are green, but Auto JB reaching a real model, a real DeepAI or
+OmniRoute answer, a real Orbot SOCKS5 connection, the health pass against a
+dropped Wi-Fi and the provider lanes after a restart have not been run on a
+phone. `docs/DEVICE-CHECKLIST.md` carries the six rows.
+
+---
+
 # OC Infinite 1.8.3 - what a phone actually needs from the desktop
 
 1.8.2 made the panel honest. This release adds the three things from the desktop

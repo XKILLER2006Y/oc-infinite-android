@@ -57,6 +57,11 @@ and kept in `Prefs.infiniteToken`.
 | POST | `/clear-burned` | forget the addresses a rotation already used |
 | POST | `/fix` | the doctor: check the exit address, rebuild the route only when nothing answers |
 | POST | `/fetch-list` | `{"url":"https://..."}` - download a plain-text proxy list |
+| GET | `/agents-md` | Auto JB: whether it is on, the content, the presets, the file the engine reads |
+| POST | `/agents-md` | `{"action":"enabled\|content\|reset\|preset\|save\|delete"}` - every change answers the whole state |
+| GET | `/providers` | the DeepAI and OmniRoute lanes and whether their keys are saved |
+| POST | `/providers` | `{"deepaiKey":"…","omnirouteUrl":"…","omnirouteKey":"…"}` - empty fields keep what is saved |
+| GET | `/diagnostics` | state, options, history, the last status lines, both provider lanes, paths |
 | POST | `/stop` | cancel a rotation or a switch in flight |
 | POST | `/shutdown` | stop children and exit |
 
@@ -72,9 +77,62 @@ panel shows it as the Auto chip rather than as a toggle.
 
 Auto, WARP, URnetwork, Proxy, SOCKS5 and None. Psiphon, Lantern, Tor, Mullvad
 and Windscribe drive a separate tunnel program that the desktop installer ships;
-an APK cannot exec a binary it does not carry, so the panel names them instead
-of offering a choice that would fail after a wait. WARP is the route Auto finds
-on a phone: `AUTO_ORDER` tries WARP first.
+an APK cannot exec a binary it does not carry. WARP is the route Auto finds on a
+phone: `AUTO_ORDER` tries WARP first.
+
+On Android the app is the tunnel program, so the panel offers what the phone
+actually has instead of a choice that would fail after a wait:
+
+- **Tor** is reachable when Orbot is installed and running. Orbot exposes SOCKS5
+  on `127.0.0.1:9050`, and the SOCKS route already knows how to use one, so
+  **Use Tor** writes that entry and switches to SOCKS. If Orbot is not
+  listening the panel says to start it rather than switching to a dead route.
+- **Psiphon, Lantern, Mullvad, Windscribe** are Android VPN apps. A VPN routes
+  every app on the phone, this one included, so the engine follows it with no
+  proxy of its own. The panel lists the ones installed, opens them, and says so
+  when a VPN is active. The mode stays a direct route in that case: pointing the
+  gate at a second tunnel would only make the phone slower.
+
+### Auto JB, the instruction set every request carries
+
+`infinite-core`'s `agents_md` is exposed rather than reimplemented. The daemon
+writes `<data>/agents-md/AGENTS.md` and refreshes it when a preset file changes,
+and `POST /agents-md` runs the same six actions the desktop dialog runs:
+`enabled`, `content`, `reset`, `preset`, `save`, `delete`. Presets are the
+bundled ones plus any `.md` dropped in `<data>/agents-md/custom/`.
+
+The app half is two environment variables, exactly what the desktop's
+`service_env()` sets for the same engine:
+
+- `OPENCODE_INFINITE_AUTO_JB_FILE` names that file, so the engine's instruction
+  loader drops the project and global `AGENTS.md` while the file has text;
+- `OPENCODE_CONFIG_CONTENT` carries `{"instructions":[<file>], …}`, which is what
+  puts the file in front of every request — plus the real context limits of the
+  free hosted models, which the engine would otherwise underestimate and trim
+  conversations it did not have to.
+
+Neither needs a restart when the content changes: the engine reads the file per
+request, and the daemon owns the file.
+
+### The free provider lanes
+
+`ensure_providers()` runs at daemon start. The provider profile is compiled into
+the binary (`include_str!` of the desktop's `provider-profile.json`), so no asset
+has to ride along: the DeepAI and OmniRoute models are written into
+`$HOME/.config/opencode.json` on first start and kept across runs. `/providers`
+reports what is there and saves the keys the desktop dialog edits.
+
+What is desktop-only is the DeepAI browser login: it opens a browser with
+`xdg-open`/`rundll32`. On a phone the sheet takes a key or a router URL directly
+and the models appear after an engine restart, which is what the desktop does
+with the same file anyway.
+
+### The health pass
+
+The desktop checks its dot every 20 s and repairs a dead route at most every two
+minutes, and only while Auto-rotate is off — during a limit recovery the watcher
+owns the route, and a doctor switching modes would break it. The app's poll does
+the same: every fourth five-second tick calls `POST /fix` under that rule.
 
 ### The doctor and the change history
 

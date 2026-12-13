@@ -11,7 +11,8 @@ shipped by the emulators - say so, rather than implying hardware proof.
 
 Results for 1.7.1 on a OnePlus 11R:
 [`DEVICE-RESULTS.md`](DEVICE-RESULTS.md).
-1.8.0 has not had this pass; its two route rows are the next thing to run.
+1.8.0 through 1.9.0 have not had this pass; their route, Auto JB, provider-lane
+and health-pass rows are the next thing to run.
 
 ## Record this first
 
@@ -41,6 +42,12 @@ Results for 1.7.1 on a OnePlus 11R:
 | Fix connection | With a route connected, tap **Fix connection**: the exit address must stay the same. Then turn Wi-Fi off (the tunnel drops), tap it again: the route comes back on its own and the new address is reported |
 | Download a list | **More options** -> Proxy list -> paste a plain-text list URL and tap **Add**: the lines appear in the box, then **Save**. A `file://` URL must be refused with a message |
 | Change history | Switch routes twice and tap **New IP**, then force-stop the app and reopen Infinite: the same entries are still listed, newest first, ten at most |
+| Auto JB | Settings -> Auto JB: turn it on, apply a rule ("answer in one line"), ask a question and confirm the answer follows it. Save the set as a preset, switch to another, force-stop the app and reopen: the same preset is still active |
+| Provider lanes | Infinite -> Provider lanes: save a key (or an OmniRoute URL), **Restart engine**, and confirm the lane's models list. With no key, the lane still shows its models and the sheet says no key is saved |
+| Route diagnostics | **Copy diagnostics** from the panel: the clipboard holds the state, the options, the change history, the last status lines, both provider lanes and the tails of both logs |
+| First run | Fresh install, open Infinite: the setup page lists what this phone has, and **Use Auto** arms Auto-rotate and picks Auto. Settings -> **Run the first-run setup again** opens the same page |
+| Health pass | With Auto-rotate off on a named route, turn Wi-Fi off until the route dies and leave the panel open for about a minute: the route comes back with no tap. With Auto-rotate on, repeat: no doctor run during the recovery |
+| Tunnel apps | Install Orbot, start it, then Infinite -> **Use Tor**: the SOCKS5 route connects through 9050 and reports an exit IP. With Orbot stopped the button says to start it. With a VPN app active, the panel says the phone is already routed |
 | Background | Send a long prompt, lock the screen for five minutes. Notification arrives; tapping opens that session. Engine still answers afterwards |
 | Battery | Engine idle, screen off, one hour. Record the percentage drop; expect low single digits with the exemption granted |
 | Storage | Browse a 200 MB folder, run a long session, then check app storage growth is bounded and `engine.log` is at most 2 MB |
