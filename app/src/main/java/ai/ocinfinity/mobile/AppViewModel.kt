@@ -144,6 +144,7 @@ class AppViewModel @JvmOverloads constructor(
 
     private fun initialState(): UiState {
         val servers = prefs.servers
+        val app = getApplication<Application>()
         // A null active id is a sign-out, not "pick the first server again":
         // relaunching must not silently reconnect to the machine the user left.
         val active = prefs.activeId?.let { id -> servers.firstOrNull { it.id == id } }
