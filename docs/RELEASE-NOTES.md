@@ -1,3 +1,42 @@
+# OC Infinite 1.9.6 - WARP binds, and 1.9.5's guess is retracted
+
+1.9.5 said WARP needed root and routed the tunnel through `su`. On the phone
+that was wrong twice over: no KernelSU manager is installed, so a grant prompt
+could never be answered, and the tunnel still logged
+
+> Unable to update bind: permission denied
+
+The denial names it exactly, in the audit log 1.9.5 never read:
+
+> avc: denied { bind } ... tclass=netlink_route_socket comm="wireproxy"
+
+Not the network, not the endpoint, not root. wg-go starts a `NETLINK_ROUTE`
+socket for its sticky-sockets feature, and Android's `untrusted_app` is not
+allowed to bind one. Its `device` package keeps that listener in a file named
+`sticky_linux.go` with no build tag, so it is compiled into an Android build
+too.
+
+## The listener is compiled out, and nothing else changes
+
+`infinite-v0.1.7` vendors wg-go beside the tunnel source and gives it a tag of
+our own. With `-tags wg_android` the sticky-socket files compile out on both
+arches, the build stays static (`CGO_ENABLED=0`, `GOOS=linux`), and no netlink
+socket is ever opened. Sticky sockets only help a tunnel that roams between
+networks; wg-go itself does without them on Windows and macOS.
+
+The build gate reads the linked binary: if `createNetlinkRouteSocket` survives,
+the release fails rather than shipping a tunnel that cannot come up.
+
+## What 1.9.5 keeps
+
+- A successful switch notes `URNETWORK connected: <address>`, so **Last step**
+  stops showing a failure the next route already retired.
+- An identical repeat of the newest history row is no longer written.
+- The "WARP needs root" message and its test are gone. They told a story the
+  build no longer supports.
+
+---
+
 # OC Infinite 1.9.5 - WARP runs on the phone
 
 1.9.4 made the card tell the truth, and the truth was one line in
