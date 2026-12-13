@@ -14,7 +14,7 @@ set -euo pipefail
 
 engine_tag="${1:-${ENGINE_TAG:-engine-v0.3.0}}"
 runtime_tag="${2:-${RUNTIME_TAG:-runtime-v0.1.2}}"
-infinite_tag="${INFINITE_TAG:-infinite-v0.1.4}"
+infinite_tag="${INFINITE_TAG:-infinite-v0.1.5}"
 repo="${REPO:-XKILLER2006Y/oc-infinite-android}"
 base="https://github.com/$repo/releases/download"
 
@@ -25,8 +25,8 @@ engine_sha="${ENGINE_SHA256:-a766a4928c3c7ebf85e79428f9379b649db6d69b9ac0cbc53ba
 runtime_arm64_sha="${RUNTIME_ARM64_SHA256:-d349160097fa91bce9ed2ed0d7701c7f33aa7dfd654749bb3d5168aedecb4e1e}"
 runtime_x86_64_sha="${RUNTIME_X86_64_SHA256:-6a0c94396fac738ad285e2cd54b4c32d9ed649b3c0cb3601588059be2e332d5e}"
 cacert_sha="${CACERT_SHA256:-e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12}"
-infinite_arm64_sha="${INFINITE_ARM64_SHA256:-90ce03cc49403f84a37a537a42d1216090da582719c71eee7466846a1b7e0eb6}"
-infinite_x86_64_sha="${INFINITE_X86_64_SHA256:-d9ef5b52d3f36b6e23b8e736ce82f279f7236dce6351ac299720fb6ceace6461}"
+infinite_arm64_sha="${INFINITE_ARM64_SHA256:-b46cea0a6c263807b068fdf881166fddadc8a81083c6ab8ede229abf197e9e06}"
+infinite_x86_64_sha="${INFINITE_X86_64_SHA256:-ceccd7331592018151d2cae88650c7b0b441da779bc059c0383ff19eebd68a55}"
 
 verify_sha() {
   local file="$1" expected="$2" label="$3" actual
