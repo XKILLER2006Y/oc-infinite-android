@@ -1,6 +1,6 @@
 # Verification
 
-<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 48968513205 48968811816 48969095898 48969496405 48969824048 48970719041 48970719202 48972736585 48973065051 48974242442 48974242470 48974399068 48974398956 48975325285 48975325338 48980472940 48980472934 48988004846 48988304337 48989104294 48990814552 48990814579 48990814590 48992078637 48992090700 48992090728 48996412020 48996825147 48997255931 48997828043 48997828072 48998140220 48998140251 49091658270 49092206541 49092757118 -->
+<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 48968513205 48968811816 48969095898 48969496405 48969824048 48970719041 48970719202 48972736585 48973065051 48974242442 48974242470 48974399068 48974398956 48975325285 48975325338 48980472940 48980472934 48988004846 48988304337 48989104294 48990814552 48990814579 48990814590 48992078637 48992090700 48992090728 48996412020 48996825147 48997255931 48997828043 48997828072 48998140220 48998140251 49091658270 49092206541 49092757118 49093694120 49093697934 -->
 
 Every claim on this page names a run. `.github/scripts/check-evidence.sh` reads
 the marker above and asks GitHub for each run's conclusion, so a note cannot cite
@@ -29,7 +29,8 @@ payload back through `InfiniteState.fromJson`.
 | [49091658270](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49091658270) | `89402ec` | success - unit tests, including `InfiniteStateTest`, and both APKs with `infinite-v0.1.1` still pinned |
 | [49092206541](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49092206541) | `9528417` | success - host tests **4 passed**, including the `/state` key contract and `clearBurned`, and both ABI daemon builds |
 | [49092757118](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49092757118) | `infinite-v0.1.2` | success - host tests, both ABI builds, published the route engine assets |
-| [__APP_TAG_RUN__](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/__APP_TAG_RUN__) | `app-v1.8.2` | success - the tag build published both APKs, `CN=OC Infinite`, both route binaries asserted |
+| [49093694120](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49093694120) | `e622a20` | success - unit tests and both APKs on the commit the tag points at, `infinite-v0.1.2` pinned |
+| [49093697934](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49093697934) | `app-v1.8.2` | success - the tag build published both APKs, `CN=OC Infinite`, both route binaries asserted |
 
 ### Artifacts
 
@@ -44,7 +45,22 @@ Route engine `infinite-v0.1.2`, published by run
 `fetch-engine.sh` pins both digests, so the APK build fails on a byte that does
 not match what that run produced.
 
-__APP_ARTIFACTS__
+`app-v1.8.2`, published by run
+[49093697934](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49093697934):
+
+| Asset | Bytes | SHA-256 |
+|---|---|---|
+| `app-release.apk` (arm64-v8a) | 97,850,028 | `1e04df48b3b2a9b8582159edf3620b0eb2b7600f504b85a110d6a1790a0b0c6c` |
+| `app-release-x86_64.apk` | 98,035,920 | `6546e53d6336c843fffdb11e917b58423d07c8e1eb47df8c0f2518635eb0d475` |
+
+The daemon inside the arm64 APK (`lib/arm64-v8a/liboc_infinite_exec.so`) is
+byte-identical to the `liboc_infinite_exec.so` in the published
+`infinite-v0.1.2` tarball: SHA-256
+`6523516d11056454838fd6a683dc64f2feb412b81fb5f3299521f16b78eef1c6` (9,191,672
+bytes).
+
+`releases/latest` reports `app-v1.8.2`. Package `1.8.2`, versionCode 12; the
+certificate is still `CN=OC Infinite`, so it installs over 1.8.1.
 
 ### Not yet on hardware
 

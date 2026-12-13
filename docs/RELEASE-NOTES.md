@@ -47,6 +47,8 @@ choice that fails after a minute of waiting.
   Wi-Fi that keeps dropping the tunnel.
 - **Resume a goal after the limit** - `autoResumeGoal`, off by default.
 - **Forget used addresses** - `clearBurned`, for a free list the provider changed.
+- **Restore defaults** - the free proxy list, Auto-rotate on, Fast mode off; the
+  route, the SOCKS list and the change-IP URL are the person's own and stay.
 
 The state card also shows token totals: every chat so far, and the ones on the
 address in use, read from the daemon's tracker.
