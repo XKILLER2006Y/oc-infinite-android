@@ -94,6 +94,16 @@ fn needs_exit_probe(ok: bool, ip: Option<&str>) -> bool {
     ok && ip.map(str::is_empty).unwrap_or(true)
 }
 
+/// A success is the newest step, and its line must be the only one the panel
+/// shows: the failure note from an earlier attempt is retired here.
+fn connected_line(mode: &str, ip: &str) -> String {
+    if ip.is_empty() {
+        format!("{mode} connected")
+    } else {
+        format!("{mode} connected: {ip}")
+    }
+}
+
 /// The doctor's probe is a route change only when a route was in use. A direct
 /// connection answers that probe too, and recording it wrote "NONE ok" rows into
 /// the history of a phone that had just lost its tunnel.
@@ -572,13 +582,7 @@ fn dispatch(mut req: tiny_http::Request, ctx: &Ctx) {
                     let recorded = if ip.is_empty() { None } else { Some(ip.as_str()) };
                     remember_change(&mode, ok, recorded);
                     if ok {
-                        // A success is the newest step, and it retires the
-                        // failure note the last attempt left behind.
-                        let line = if ip.is_empty() {
-                            format!("{mode} connected")
-                        } else {
-                            format!("{mode} connected: {ip}")
-                        };
+                        let line = connected_line(&mode, &ip);
                         note(StatusEvent {
                             message: line,
                             ip: recorded.map(str::to_string),
@@ -621,11 +625,19 @@ fn dispatch(mut req: tiny_http::Request, ctx: &Ctx) {
                 Ok(Ok(v)) => {
                     let ok = v["ok"].as_bool() == Some(true);
                     let mode = get_mode().unwrap_or(json!("NONE"));
-                    remember_change(mode.as_str().unwrap_or("NONE"), ok, v["ip"].as_str());
-                    if !ok {
-                        if let Some(message) = v["message"].as_str().filter(|m| !m.is_empty()) {
-                            note(StatusEvent { message: message.to_string(), ..StatusEvent::default() });
-                        }
+                    let mode = mode.as_str().unwrap_or("NONE");
+                    let ip = v["ip"].as_str().unwrap_or("");
+                    remember_change(mode, ok, v["ip"].as_str());
+                    if ok {
+                        // The progress note ("attempt 1/15") is not the newest
+                        // step once the attempt lands; the address is.
+                        note(StatusEvent {
+                            message: connected_line(mode, ip),
+                            ip: Some(ip.to_string()).filter(|i| !i.is_empty()),
+                            ..StatusEvent::default()
+                        });
+                    } else if let Some(message) = v["message"].as_str().filter(|m| !m.is_empty()) {
+                        note(StatusEvent { message: message.to_string(), ..StatusEvent::default() });
                     }
                     send(req, 200, v)
                 }
@@ -1439,6 +1451,16 @@ mod tests {
         assert!(fix_is_a_route_change("WARP"));
         assert!(fix_is_a_route_change("AUTO"));
         assert!(fix_is_a_route_change("URNETWORK"));
+    }
+
+    #[test]
+    fn a_success_line_names_the_address_it_holds() {
+        assert_eq!(connected_line("WARP", "2a09:bac1::1"), "WARP connected: 2a09:bac1::1");
+        assert_eq!(
+            connected_line("URNETWORK", ""),
+            "URNETWORK connected",
+            "an addressless success invented an address"
+        );
     }
 
     #[test]
