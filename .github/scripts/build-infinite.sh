@@ -73,30 +73,32 @@ cargo build --release --manifest-path "$root/native/oc-infinite/Cargo.toml" --ta
 built="$CARGO_TARGET_DIR/$target/release/oc-infinite"
 [ -f "$built" ] || { echo "daemon did not build" >&2; exit 1; }
 
-echo "=== wireproxy (android/$goarch) ==="
+echo "=== wireproxy (linux/$goarch, no netlink) ==="
 (
   cd "$wireproxy_src"
-  # GOOS=android, not linux. The device package's sticky-socket listener starts a
-  # NETLINK_ROUTE socket, and Android's untrusted_app may not bind one: under
-  # linux the tunnel dies at startup with "Unable to update bind: permission
-  # denied", under android the listener is compiled out.
+  # The sticky-socket route listener binds a NETLINK_ROUTE socket, which
+  # Android's untrusted_app is not allowed to do: the tunnel dies with
+  # "Unable to update bind: permission denied". wg-go's own android tag removes
+  # it, but go refuses android/amd64 without cgo, so the module is vendored
+  # under our own tag and the build stays static.
+  python3 "$root/.github/scripts/patch-android-wireproxy.py" "$wireproxy_src"
   gate="$CARGO_TARGET_DIR/wireproxy-$arch.gate"
-  CGO_ENABLED=0 GOOS=android GOARCH="$goarch" \
-    go build -trimpath -o "$gate" ./cmd/wireproxy
-  # go list says sticky_linux.go is in scope; the linker says it is not. The
-  # binary is the truth, so the gate reads the binary.
+  CGO_ENABLED=0 GOOS=linux GOARCH="$goarch" \
+    go build -tags wg_android -trimpath -o "$gate" ./cmd/wireproxy
+  # The binary is the truth: if the listener survived, the tunnel cannot come up.
   if ! symbols="$(go tool nm "$gate")"; then
     echo "wireproxy: go tool nm failed; cannot prove the android build is clean" >&2
     exit 1
   fi
   if printf '%s\n' "$symbols" | grep -q createNetlinkRouteSocket; then
-    echo "wireproxy: wg-go's netlink route listener survived the android build;" >&2
+    echo "wireproxy: wg-go's netlink route listener survived the wg_android build;" >&2
     echo "the tunnel would fail with 'permission denied'. Upstream changed." >&2
     exit 1
   fi
   rm -f "$gate"
-  CGO_ENABLED=0 GOOS=android GOARCH="$goarch" \
-    go build -trimpath -ldflags "-s -w -buildid=" -o "$CARGO_TARGET_DIR/wireproxy-$arch" ./cmd/wireproxy
+  CGO_ENABLED=0 GOOS=linux GOARCH="$goarch" \
+    go build -tags wg_android -trimpath -ldflags "-s -w -buildid=" \
+      -o "$CARGO_TARGET_DIR/wireproxy-$arch" ./cmd/wireproxy
 )
 
 stage="$(mktemp -d)"
