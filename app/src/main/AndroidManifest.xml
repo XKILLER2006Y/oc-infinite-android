@@ -19,6 +19,10 @@
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
+    <!-- The app channel: a newer APK is downloaded, verified against the SHA-256
+         the release published, and handed to the system installer. Android still
+         asks before installing; this permission is what lets that prompt appear. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <queries>
         <intent>
@@ -65,6 +69,18 @@
                 <data android:scheme="https" android:pathPrefix="/auth/connect/" />
             </intent-filter>
         </activity>
+
+        <!-- Hands a verified update APK to the system installer. Cache only:
+             this provider exposes nothing but the downloaded file. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
         <!-- Node runs as a child of the app, so the app process needs a
              foreground service to keep the engine alive in the background. -->

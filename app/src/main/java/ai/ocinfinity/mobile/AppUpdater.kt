@@ -1,0 +1,201 @@
+package ai.ocinfinity.mobile
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.core.content.FileProvider
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
+
+/**
+ * The app channel: releases tagged `app-v*`, and the APK inside them.
+ *
+ * Adapted from ZappCode's updater discipline, which got the hard parts right:
+ * the app asks the release channel and never installs anything behind your back;
+ * a download is discarded unless its SHA-256 matches what the release published;
+ * and the installer replaces the APK in place so sessions and the engine stay
+ * put. Ours reads the digest from GitHub's own `digest` field on the asset, and
+ * refuses to offer an update it cannot verify rather than installing blind.
+ *
+ * The engine channel is separate ([EngineUpdater]); this one only ever moves the
+ * APK.
+ */
+object AppUpdater {
+    data class Release(
+        val tag: String,
+        val version: List<Int>,
+        val url: String,
+        val size: Long,
+        val sha256: String,
+        val notes: String,
+        val published: String,
+    ) {
+        val versionName: String get() = version.joinToString(".")
+    }
+
+    private const val API =
+        "https://api.github.com/repos/XKILLER2006Y/oc-infinite-android/releases?per_page=30"
+    private const val ASSET = "app-release.apk"
+    private const val USER_AGENT = "OC-Infinite-Android"
+    private const val APK_MIME = "application/vnd.android.package-archive"
+
+    private val client: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(120, TimeUnit.SECONDS)
+            .callTimeout(30, TimeUnit.MINUTES)
+            .followRedirects(true)
+            .build()
+    }
+
+    /** Pure parsing so it can be tested without a network. */
+    fun releases(json: String): List<Release> {
+        val array = JSONArray(json)
+        val found = ArrayList<Release>()
+        for (index in 0 until array.length()) {
+            val release = array.optJSONObject(index) ?: continue
+            val tag = release.optString("tag_name")
+            if (!tag.startsWith("app-v")) continue
+            // EngineUpdater.version deliberately refuses `app-` tags; strip the
+            // channel prefix here so both channels still share one comparator.
+            val version = EngineUpdater.version(tag.removePrefix("app-")) ?: continue
+            val assets = release.optJSONArray("assets") ?: continue
+            val apk = (0 until assets.length())
+                .mapNotNull { assets.optJSONObject(it) }
+                .firstOrNull { it.optString("name") == ASSET }
+                ?: continue
+            val url = apk.optString("browser_download_url")
+            if (url.isBlank()) continue
+            found += Release(
+                tag = tag,
+                version = version,
+                url = url,
+                size = apk.optLong("size", 0L),
+                sha256 = digest(apk.optString("digest")),
+                notes = release.optString("body"),
+                published = release.optString("published_at"),
+            )
+        }
+        return found
+    }
+
+    /** `sha256:ab…` to the bare lowercase hex, or empty when GitHub did not publish one. */
+    fun digest(raw: String): String {
+        val text = raw.trim().lowercase()
+        val hex = text.removePrefix("sha256:").trim()
+        return if (hex.length == 64 && hex.all { it in '0'..'9' || it in 'a'..'f' }) hex else ""
+    }
+
+    fun digestOf(file: File): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                md.update(buffer, 0, read)
+            }
+        }
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    fun newest(releases: List<Release>, installed: List<Int>?): Release? {
+        val best = releases.maxWithOrNull { a, b -> EngineUpdater.compare(a.version, b.version) }
+            ?: return null
+        if (installed != null && EngineUpdater.compare(best.version, installed) <= 0) return null
+        return best
+    }
+
+    fun fetch(): List<Release> {
+        val request = Request.Builder()
+            .url(API)
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", USER_AGENT)
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("GitHub answered HTTP ${response.code}")
+            return releases(response.body?.string().orEmpty())
+        }
+    }
+
+    /** The newest app newer than [installedName], or null when up to date. */
+    fun check(installedName: String?): Release? =
+        newest(fetch(), installedName?.let(EngineUpdater::version))
+
+    /**
+     * Downloads the APK and checks it against the published SHA-256. Returns the
+     * file in the app's cache, ready for [install]. A cut-off or swapped download
+     * never leaves this function as a success.
+     */
+    fun download(context: Context, release: Release, onProgress: (Long, Long) -> Unit): Result<File> {
+        if (release.sha256.isEmpty()) {
+            return Result.failure(IOException("The release published no SHA-256, so this download cannot be verified."))
+        }
+        val target = File(context.cacheDir, "update-${release.versionName}.apk")
+        return try {
+            target.delete()
+            val request = Request.Builder()
+                .url(release.url)
+                .header("User-Agent", USER_AGENT)
+                .build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) throw IOException("Download failed: HTTP ${response.code}")
+                val body = response.body ?: throw IOException("The download had no body")
+                val total = if (release.size > 0) release.size else body.contentLength()
+                var written = 0L
+                body.byteStream().use { input ->
+                    target.outputStream().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            output.write(buffer, 0, read)
+                            written += read
+                            onProgress(written, total)
+                        }
+                    }
+                }
+            }
+            if (release.size > 0 && target.length() != release.size) {
+                target.delete()
+                throw IOException("Download was cut short: ${target.length()} of ${release.size} bytes")
+            }
+            val actual = digestOf(target)
+            if (actual != release.sha256) {
+                target.delete()
+                throw IOException("The download did not match the published SHA-256, so it was discarded.")
+            }
+            Result.success(target)
+        } catch (e: Exception) {
+            target.delete()
+            Result.failure(e)
+        }
+    }
+
+    fun canInstall(context: Context): Boolean =
+        context.packageManager.canRequestPackageInstalls()
+
+    /** Opens the system installer for [apk]. Android still asks before installing. */
+    fun install(context: Context, apk: File): Result<Unit> = try {
+        val uri: Uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apk)
+        val intent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, APK_MIME)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+        Result.success(Unit)
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    /** The system page that lets this app install updates; the installer prompt cannot be skipped. */
+    fun installPermissionIntent(context: Context): Intent =
+        Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
+            .setData(Uri.parse("package:${context.packageName}"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+}

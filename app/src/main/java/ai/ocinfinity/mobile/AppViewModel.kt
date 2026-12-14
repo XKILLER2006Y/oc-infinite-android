@@ -79,6 +79,13 @@ data class UiState(
     val engineUpdateStatus: String? = null,
     val engineUpdateBusy: Boolean = false,
     val engineUpdating: Boolean = false,
+    val appVersionName: String = "",
+    val appVersionCode: Int = 0,
+    val appUpdate: AppUpdater.Release? = null,
+    val appUpdateStatus: String? = null,
+    val appUpdateBusy: Boolean = false,
+    val appUpdateProgress: Int = -1,
+    val appUpdateSheet: Boolean = false,
     val infinite: InfiniteState = InfiniteState(),
     val infiniteBusy: Boolean = false,
     val infiniteVerbose: Boolean = false,
@@ -167,6 +174,16 @@ class AppViewModel @JvmOverloads constructor(
             // probe opens a socket, so it lives in refreshRoutes.
             tunnels = RouteExtras.installed(app),
             vpnActive = RouteExtras.vpnActive(app),
+            // Read from the installed package, so the label can never drift from
+            // the build that is running.
+            appVersionName = runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }
+                .getOrNull()
+                .orEmpty(),
+            appVersionCode = runCatching {
+                val info = app.packageManager.getPackageInfo(app.packageName, 0)
+                @Suppress("DEPRECATION")
+                if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode.toInt() else info.versionCode
+            }.getOrNull() ?: 0,
         )
     }
 
@@ -181,6 +198,9 @@ class AppViewModel @JvmOverloads constructor(
         }
         // Layout tests render the first screen without booting an engine.
         if (autoProbe) probeEngine(autoStart = true)
+        // The release channel is asked once per start. Silent: nothing shows
+        // unless there is a newer release that has not been dismissed.
+        if (autoProbe) checkAppUpdate()
     }
 
     // ---- on-device engine ----
@@ -1089,6 +1109,102 @@ class AppViewModel @JvmOverloads constructor(
     /** Shared-storage access can change while the app is backgrounded. */
     fun probeStorage() {
         ui = ui.copy(allFiles = StorageAccess.hasAllFiles(getApplication()))
+    }
+
+    /**
+     * The app channel. Silent on start: a newer release opens the update sheet
+     * once, and **Later** means that release is never announced again. Nothing
+     * downloads or installs without a tap.
+     */
+    fun checkAppUpdate(manual: Boolean = false) {
+        if (ui.appUpdateBusy) return
+        if (manual) ui = ui.copy(appUpdateBusy = true, appUpdateStatus = null)
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { AppUpdater.newest(AppUpdater.fetch(), EngineUpdater.version(ui.appVersionName)) }
+            }
+            val release = result.getOrNull()
+            val dismissed = prefs.dismissedAppUpdate
+            val announce = release != null && release.tag != dismissed
+            ui = ui.copy(
+                appUpdateBusy = false,
+                appUpdate = release,
+                appUpdateStatus = result.fold(
+                    onSuccess = { found ->
+                        when {
+                            found == null -> "Up to date · ${ui.appVersionName.ifBlank { "unknown" }}"
+                            else -> "${found.versionName} is available"
+                        }
+                    },
+                    onFailure = { "Check failed: ${it.message ?: it.javaClass.simpleName}" },
+                ),
+                appUpdateSheet = ui.appUpdateSheet || (manual || announce),
+            )
+        }
+    }
+
+    fun openAppUpdate() {
+        ui = ui.copy(appUpdateSheet = true)
+        if (ui.appUpdate == null && !ui.appUpdateBusy) checkAppUpdate(manual = true)
+    }
+
+    fun closeAppUpdate() {
+        ui = ui.copy(appUpdateSheet = false)
+    }
+
+    /** **Later**: this exact release is never announced again. */
+    fun dismissAppUpdate() {
+        val release = ui.appUpdate
+        if (release != null) prefs.dismissedAppUpdate = release.tag
+        ui = ui.copy(appUpdateSheet = false)
+    }
+
+    fun downloadAppUpdate() {
+        val release = ui.appUpdate ?: return
+        if (ui.appUpdateBusy) return
+        val app = getApplication<Application>()
+        if (!AppUpdater.canInstall(app)) {
+            // The installer prompt cannot be skipped, so send the person to the
+            // one setting that lets it appear instead of failing silently.
+            ui = ui.copy(appUpdateStatus = "Allow installs from this app, then tap Download again.")
+            runCatching { app.startActivity(AppUpdater.installPermissionIntent(app)) }
+            return
+        }
+        ui = ui.copy(appUpdateBusy = true, appUpdateProgress = 0, appUpdateStatus = "Downloading ${release.versionName}…")
+        viewModelScope.launch {
+            val last = longArrayOf(-1L)
+            val main = android.os.Handler(android.os.Looper.getMainLooper())
+            val result = withContext(Dispatchers.IO) {
+                AppUpdater.download(app, release) { written, total ->
+                    val percent = if (total > 0) ((written * 100) / total).toInt() else -1
+                    // The callback fires per 64 KiB, off the main thread; only
+                    // publish visible changes, and only from the main thread.
+                    if (percent != last[0].toInt() || percent < 0) {
+                        last[0] = percent.toLong()
+                        main.post { ui = ui.copy(appUpdateProgress = percent) }
+                    }
+                }
+            }
+            result.fold(
+                onSuccess = { apk ->
+                    ui = ui.copy(
+                        appUpdateBusy = false,
+                        appUpdateProgress = 100,
+                        appUpdateStatus = "Verified. Android will ask before installing.",
+                    )
+                    AppUpdater.install(app, apk).onFailure { error ->
+                        ui = ui.copy(appUpdateStatus = "Could not open the installer: ${error.message}")
+                    }
+                },
+                onFailure = { error ->
+                    ui = ui.copy(
+                        appUpdateBusy = false,
+                        appUpdateProgress = -1,
+                        appUpdateStatus = error.message ?: "Download failed",
+                    )
+                },
+            )
+        }
     }
 
     /** The bundle on disk is what runs, not the APK's stamped copy. */

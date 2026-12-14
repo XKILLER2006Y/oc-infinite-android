@@ -1,3 +1,42 @@
+# OC Infinite 1.9.8 - the app updates itself, and a tap outranks housekeeping
+
+Two things were adapted from ZappCode (a closed-source Android client in the
+same problem space, analysed from its published behaviour, not its code).
+
+## The app channel
+
+Before this release the only updater in the app moved the **engine**. The APK
+itself had to be fetched by hand. Now:
+
+- The release channel is asked once per start. A newer `app-v*` release opens
+  the update sheet **once**, with the version, the download size, the publish
+  date and what changed.
+- **Later** means that release is never announced again. The next one is.
+- Nothing downloads until **Download and verify** is tapped, and nothing
+  installs until Android's own installer asks. That confirmation cannot be
+  skipped by any app, including this one.
+- The download is checked against the SHA-256 the release published before the
+  installer ever sees it. A cut-off or swapped file is discarded. If a release
+  carries no digest, the button refuses to start rather than installing blind.
+- The installer replaces the APK in place: sessions, settings and the engine
+  stay exactly where they are.
+- The installed version is read from the package and shown in the runtime panel
+  with its version code, so the label cannot drift from the build. The update
+  row sits next to it and shows `v<new> available •` when one is waiting.
+
+## A tap is not refused by the engine's own housekeeping
+
+`infinite-v0.1.9`. The daemon holds one action lock, and a switch or a new
+address that arrived while the free-limit watcher, the proxy watchdog or
+auto-rotate held it was answered with *another action is still running* — the
+phone arguing with its owner about its own housekeeping.
+
+`/mode`, `/new-ip` and `/fix` now take the lock through one rule: an automatic
+holder is preempted, another user action still wins because two taps racing is
+the person racing themselves. The automatic names are a named list with a test.
+
+---
+
 # OC Infinite 1.9.7 - a new address retires its progress line
 
 Found on the phone while proving 1.9.6: a successful **new address** on WARP

@@ -98,7 +98,7 @@ internal fun Sheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() ->
 
 
 @Composable
-internal fun EngineStatusCard(ui: UiState) {
+internal fun EngineStatusCard(ui: UiState, onUpdate: (() -> Unit)? = null) {
     val engine = ui.engine
     val tone = when (engine.status) {
         EngineStatus.Running -> MaterialTheme.colorScheme.primary
@@ -147,6 +147,29 @@ internal fun EngineStatusCard(ui: UiState) {
             InfoRow("Runtime", if (engine.runtimeInstalled) "embedded" else "missing")
             InfoRow("Engine", "bundled with the app")
             InfoRow("App link", ui.config?.host ?: "no server selected", mono = true)
+            val version = "v${ui.appVersionName}" + if (ui.appVersionCode > 0) " (${ui.appVersionCode})" else ""
+            InfoRow("App", version.ifBlank { "unknown" }, mono = true)
+            // The version is read from the installed package, so it can never
+            // drift from the build. A dot means the release channel has a newer
+            // one waiting; a tap opens the update sheet.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = onUpdate != null) { onUpdate?.invoke() }
+                    .padding(vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "Update",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = ui.appUpdate?.let { "v${it.versionName} available •" } ?: "check",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (ui.appUpdate != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                )
+            }
         }
     }
 }

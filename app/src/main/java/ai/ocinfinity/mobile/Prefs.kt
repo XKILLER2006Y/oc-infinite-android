@@ -216,6 +216,17 @@ class Prefs(context: Context) {
         }
 
     /**
+     * The app release the person tapped **Later** on. A dismissed version is
+     * never announced again; the next release is. Same rule ZappCode documents,
+     * and it is the right one: an update prompt that keeps coming back is a nag.
+     */
+    var dismissedAppUpdate: String
+        get() = sp.getString("dismissedAppUpdate", "") ?: ""
+        set(value) {
+            sp.edit().putString("dismissedAppUpdate", value).apply()
+        }
+
+    /**
      * Provider API keys handed to the embedded engine as environment variables.
      * Sealed with an Android Keystore key, so the plain text never sits in
      * SharedPreferences; the engine reads them at start, so a restart applies.

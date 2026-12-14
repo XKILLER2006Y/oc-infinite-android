@@ -38,7 +38,7 @@ fun EngineSheet(vm: AppViewModel) {
         )
 
         val startEngine = engineStarter(vm)
-        EngineStatusCard(ui)
+        EngineStatusCard(ui, onUpdate = { vm.openAppUpdate() })
 
         Spacer(Modifier.height(16.dp))
 

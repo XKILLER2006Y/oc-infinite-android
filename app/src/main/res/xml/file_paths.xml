@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The only file the app hands to another process is a downloaded update
+     APK, and only for the installer. Nothing else is shared. -->
+<paths>
+    <cache-path name="updates" path="." />
+</paths>
