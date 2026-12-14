@@ -3,6 +3,7 @@ package ai.ocinfinity.mobile
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import androidx.core.content.FileProvider
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -30,6 +31,7 @@ object AppUpdater {
     data class Release(
         val tag: String,
         val version: List<Int>,
+        val asset: String,
         val url: String,
         val size: Long,
         val sha256: String,
@@ -41,7 +43,9 @@ object AppUpdater {
 
     private const val API =
         "https://api.github.com/repos/XKILLER2006Y/oc-infinite-android/releases?per_page=30"
-    private const val ASSET = "app-release.apk"
+    private const val ASSET_ARM64 = "app-release.apk"
+    private const val ASSET_X86_64 = "app-release-x86_64.apk"
+    private val ASSETS = listOf(ASSET_ARM64, ASSET_X86_64)
     private const val USER_AGENT = "OC-Infinite-Android"
     private const val APK_MIME = "application/vnd.android.package-archive"
 
@@ -55,7 +59,7 @@ object AppUpdater {
     }
 
     /** Pure parsing so it can be tested without a network. */
-    fun releases(json: String): List<Release> {
+    fun releases(json: String, abis: List<String> = Build.SUPPORTED_ABIS.toList()): List<Release> {
         val array = JSONArray(json)
         val found = ArrayList<Release>()
         for (index in 0 until array.length()) {
@@ -66,24 +70,42 @@ object AppUpdater {
             // channel prefix here so both channels still share one comparator.
             val version = EngineUpdater.version(tag.removePrefix("app-")) ?: continue
             val assets = release.optJSONArray("assets") ?: continue
-            val apk = (0 until assets.length())
+            val named = (0 until assets.length())
                 .mapNotNull { assets.optJSONObject(it) }
-                .firstOrNull { it.optString("name") == ASSET }
-                ?: continue
-            val url = apk.optString("browser_download_url")
+                .associateBy { it.optString("name") }
+            // The release publishes one APK per ABI. Handing an x86_64 device the
+            // arm64 build is an install that fails at the package manager, so the
+            // phone's own ABI decides which asset is offered - and a release that
+            // only carries the other one is still usable, because a wrong-but-
+            // present APK beats no update at all.
+            val wanted = assetFor(abis)
+            val name = ASSETS.filter { it == wanted } + ASSETS.filter { it != wanted }
+            val pick = name.firstNotNullOfOrNull { named[it] } ?: continue
+            val url = pick.optString("browser_download_url")
             if (url.isBlank()) continue
             found += Release(
                 tag = tag,
                 version = version,
+                asset = pick.optString("name"),
                 url = url,
-                size = apk.optLong("size", 0L),
-                sha256 = digest(apk.optString("digest")),
+                size = pick.optLong("size", 0L),
+                sha256 = digest(pick.optString("digest")),
                 notes = release.optString("body"),
                 published = release.optString("published_at"),
             )
         }
         return found
     }
+
+    /**
+     * The asset a device with these ABIs can actually run. `SUPPORTED_ABIS` is
+     * ordered best-first, so the leading entry is the one that matters.
+     */
+    fun assetFor(abis: List<String>): String =
+        if (abis.firstOrNull()?.startsWith("x86_64") == true) ASSET_X86_64 else ASSET_ARM64
+
+    /** `app-release-x86_64.apk` is "x86_64"; the plain asset is the phone build. */
+    fun abiOf(asset: String): String = if (asset == ASSET_X86_64) "x86_64" else "arm64-v8a"
 
     /** `sha256:ab…` to the bare lowercase hex, or empty when GitHub did not publish one. */
     fun digest(raw: String): String {

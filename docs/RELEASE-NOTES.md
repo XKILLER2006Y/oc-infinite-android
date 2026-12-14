@@ -1,3 +1,22 @@
+# OC Infinite 1.9.9 - the update picks the APK your phone can actually run
+
+`app-v1.9.8` introduced the app channel and hard-coded the arm64 asset. A phone
+whose primary ABI is x86_64 would have been handed an APK the package manager
+refuses, with a digest that verified perfectly.
+
+The release publishes one APK per ABI (`app-release.apk` for arm64-v8a,
+`app-release-x86_64.apk` for x86_64). The channel now reads the device's own
+`SUPPORTED_ABIS`, best entry first, and offers the matching asset: its url, its
+size and its digest, not another build's. The update sheet shows the chosen
+build next to the SHA-256, so a wrong-ABI download is visible before Android
+refuses it.
+
+A release that carries only the other ABI still offers that one. A
+present-but-other-ABI APK fails cleanly at the installer; a silently missing
+update does not.
+
+---
+
 # OC Infinite 1.9.8 - the app updates itself, and a tap outranks housekeeping
 
 Two things were adapted from ZappCode (a closed-source Android client in the

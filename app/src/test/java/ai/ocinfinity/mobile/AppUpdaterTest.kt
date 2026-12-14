@@ -32,7 +32,7 @@ class AppUpdaterTest {
             ]
         """.trimIndent()
 
-        val releases = AppUpdater.releases(json)
+        val releases = AppUpdater.releases(json, listOf("arm64-v8a"))
         assertEquals(1, releases.size)
         val release = releases.single()
         assertEquals("app-v1.9.8", release.tag)
@@ -52,7 +52,7 @@ class AppUpdaterTest {
               {"tag_name":"app-v1.9.9","assets":[{"name":"app-release.apk","browser_download_url":"https://example/9","size":1}]}
             ]
         """.trimIndent()
-        val releases = AppUpdater.releases(json)
+        val releases = AppUpdater.releases(json, listOf("arm64-v8a"))
 
         // 1.9.10, not 1.9.9: string order would have picked the wrong one.
         assertEquals("app-v1.9.10", AppUpdater.newest(releases, null)?.tag)
@@ -72,11 +72,47 @@ class AppUpdaterTest {
     }
 
     @Test
+    fun `the apk offered is the one the phone can run`() {
+        val hex = "ae3ba732e224b226a9427544ed6f0c097a01bd7a2c625127df617cff1bcdeb89"
+        val json = """
+            [{"tag_name":"app-v1.9.9","assets":[
+              {"name":"app-release.apk","browser_download_url":"https://example/arm","size":97,"digest":"sha256:$hex"},
+              {"name":"app-release-x86_64.apk","browser_download_url":"https://example/x86","size":98,"digest":"sha256:$hex"}
+            ]}]
+        """.trimIndent()
+
+        val arm = AppUpdater.releases(json, listOf("arm64-v8a", "armeabi-v7a")).single()
+        assertEquals("app-release.apk", arm.asset)
+        assertEquals("https://example/arm", arm.url)
+        assertEquals("arm64-v8a", AppUpdater.abiOf(arm.asset))
+
+        val x86 = AppUpdater.releases(json, listOf("x86_64", "x86")).single()
+        assertEquals("app-release-x86_64.apk", x86.asset)
+        assertEquals("https://example/x86", x86.url)
+        assertEquals(98L, x86.size)
+        assertEquals("x86_64", AppUpdater.abiOf(x86.asset))
+    }
+
+    @Test
+    fun `a release carrying only the other abi still offers that one`() {
+        val hex = "ae3ba732e224b226a9427544ed6f0c097a01bd7a2c625127df617cff1bcdeb89"
+        val armOnly = """
+            [{"tag_name":"app-v1.9.9","assets":[
+              {"name":"app-release.apk","browser_download_url":"https://example/arm","size":97,"digest":"sha256:$hex"}
+            ]}]
+        """.trimIndent()
+        // A present-but-other-ABI APK beats no update at all; the package manager
+        // refuses it cleanly, and the sheet still shows what was found.
+        val picked = AppUpdater.releases(armOnly, listOf("x86_64")).single()
+        assertEquals("app-release.apk", picked.asset)
+    }
+
+    @Test
     fun `an older release than the install is never the answer`() {
         val json = """
             [{"tag_name":"app-v1.9.5","assets":[{"name":"app-release.apk","browser_download_url":"https://example/5","size":1}]}]
         """.trimIndent()
-        assertNull(AppUpdater.newest(AppUpdater.releases(json), listOf(1, 9, 7)))
-        assertTrue(AppUpdater.releases("[]").isEmpty())
+        assertNull(AppUpdater.newest(AppUpdater.releases(json, listOf("arm64-v8a")), listOf(1, 9, 7)))
+        assertTrue(AppUpdater.releases("[]", listOf("arm64-v8a")).isEmpty())
     }
 }

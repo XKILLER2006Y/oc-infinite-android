@@ -91,6 +91,9 @@ fun AppUpdateSheet(vm: AppViewModel) {
             mono = true,
             highlight = release.sha256.isBlank(),
         )
+        // One APK per ABI; this row says which one was picked for this phone, so a
+        // wrong-ABI download is visible before the installer refuses it.
+        InfoRow("Build", AppUpdater.abiOf(release.asset), mono = true)
 
         if (release.notes.isNotBlank()) {
             Spacer(Modifier.height(10.dp))
