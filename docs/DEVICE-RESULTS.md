@@ -275,3 +275,63 @@ Proxy, SOCKS5, Download a list, Tor through Orbot, and the Psiphon/Lantern/
 Mullvad/Windscribe rows still cannot run here: no proxy server, no list URL, no
 Orbot, no VPN apps installed. Battery-per-hour and storage growth are not
 measurable on a USB-powered, non-debuggable release build.
+
+## 1.9.5 through 1.9.7 on hardware - WARP binds
+
+The same phone (OnePlus 11R, CPH2487, Android 17 / SDK 37), the same USB
+session, three releases and one piece of real work: make WARP come up on a phone
+that refuses it.
+
+### 1.9.5 - the root guess, rejected by the phone
+
+`infinite-v0.1.6` spawned the tunnel through `su` with `exec`. Installed over
+1.9.4 in 5,277 ms (`versionCode=19`). The tap on **WARP** produced
+`ok:false` and the same tunnel line as before:
+
+> Unable to update bind: permission denied
+
+The phone has no KernelSU manager installed, so the grant prompt had no UI and
+could never be answered; the probe timed out and the tunnel ran as the app uid.
+The "WARP needs root" message was therefore wrong, and 1.9.6 removed it.
+
+### 1.9.6 - what the audit log said all along
+
+`infinite-v0.1.7` builds the tunnel with `-tags wg_android`, so wg-go's
+sticky-socket listener (the only thing that binds a `NETLINK_ROUTE` socket) is
+linked out. Installed over 1.9.5 in 5,177 ms (`versionCode=20`). No root was
+granted at any point.
+
+| Check | Result | Evidence |
+|---|---|---|
+| WARP comes up | PASS - **1,259 ms** | `POST /mode WARP` -> `{"ok":true,"ip":"2a09:bac5:3aff:2c5a::46b:4f","message":"WARP active (built in)"}` |
+| It carries traffic | PASS | through the tunnel proxy, `cdn-cgi/trace` reads `warp=on`, `colo=MRS`, `loc=IN` |
+| WireGuard handshake | PASS | `warp-direct.log`: `Sending handshake initiation` then `Received handshake response` |
+| Stop takes it down | PASS | `POST /mode NONE` -> `ok:true`; `ps` shows no `wireproxy`; direct `trace` reads `warp=off` and the carrier address |
+| The app tap, not just the API | PASS | tapping **WARP** reached `WARP connected` in 1.5 s; **URnetwork** and back again also reached it |
+| The card | PASS | `WARP connected`, `Mode WARP`, `Exit IP 2a09:bac1:36a0:18::3b6:23`, `Engine link connected` ([screenshot](evidence/oneplus-11r-196/warp-connected.png)) |
+| A new address on WARP | PASS - **24.6 s** | `POST /new-ip` -> `ok:true`, ip changed, a new `WARP ok:true` row |
+| The success note retires the failure | PASS | `note` reads `WARP connected: <address>` |
+| One row per change | PASS | two `WARP ok:true` rows for two addresses; identical repeats were not written |
+| A stale progress note (found) | FAIL on 1.9.6 | after `new-ip`, **Last step** kept `Changing WARP IP - attempt 1/15.` |
+
+### 1.9.7 - the progress-line fix
+
+`infinite-v0.1.8` writes the connected line from `/new-ip` as well. Installed
+over 1.9.6 in 5,145 ms (`versionCode=21`). The WARP switch works as above, and
+after `new-ip` the daemon reports `ip 2a09:bac5:3af9:2c5a::46b:25` with
+`note` = `WARP connected: 2a09:bac5:3af9:2c5a::46b:25` - the progress line is
+gone. The card read `WARP connected` with that address
+([evidence](evidence/oneplus-11r-197/warp-connected-198.png)).
+
+### Owed, honestly
+
+- The 1.9.5 `su` path was never exercised with a grant (no manager app on this
+  phone). It is gone in 1.9.6, so nothing is owed.
+- The addressless-switch probe (`needs_exit_probe`) is still unit-tested only:
+  WARP now answers with an address, so the probe path never runs on this phone.
+- WARP across a real mobile-data handoff (Wi-Fi to cellular mid-session) is not
+  measured. Sticky sockets are what that costs, and this build has them off.
+- Proxy, SOCKS5, Download a list, Tor through Orbot, Psiphon/Lantern/Mullvad/
+  Windscribe still cannot run here: no server, no list URL, no Orbot, no VPN
+  apps. Battery-per-hour and storage growth stay unmeasurable (USB-powered,
+  non-debuggable release).

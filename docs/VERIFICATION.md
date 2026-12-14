@@ -1,11 +1,108 @@
 # Verification
 
-<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 48968513205 48968811816 48969095898 48969496405 48969824048 48970719041 48970719202 48972736585 48973065051 48974242442 48974242470 48974399068 48974398956 48975325285 48975325338 48980472940 48980472934 48988004846 48988304337 48989104294 48990814552 48990814579 48990814590 48992078637 48992090700 48992090728 48996412020 48996825147 48997255931 48997828043 48997828072 48998140220 48998140251 49091658270 49092206541 49092757118 49093694120 49093697934 49095566862 49096272382 49096805985 49097585140 49097587789 49100585943 49100941899 49101477297 49101837997 49101838121 49102520784 49102520747 49103408173 49103785463 49103785527 49103782510 49124355781 49125401035 49125400940 49126468288 49126468304 49128614268 49129831441 49130655343 49130961576 49131463416 49131463478 49133398569 49134079133 49134079271 49136893852 49136893858 49136893812 49137509486 49137509465 49140669182 -->
+<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 48968513205 48968811816 48969095898 48969496405 48969824048 48970719041 48970719202 48972736585 48973065051 48974242442 48974242470 48974399068 48974398956 48975325285 48975325338 48980472940 48980472934 48988004846 48988304337 48989104294 48990814552 48990814579 48990814590 48992078637 48992090700 48992090728 48996412020 48996825147 48997255931 48997828043 48997828072 48998140220 48998140251 49091658270 49092206541 49092757118 49093694120 49093697934 49095566862 49096272382 49096805985 49097585140 49097587789 49100585943 49100941899 49101477297 49101837997 49101838121 49102520784 49102520747 49103408173 49103785463 49103785527 49103782510 49124355781 49125401035 49125400940 49126468288 49126468304 49128614268 49129831441 49130655343 49130961576 49131463416 49131463478 49133398569 49134079133 49134079271 49136893852 49136893858 49136893812 49137509486 49137509465 49140669182 49142155615 49143027332 49143490376 49143490372 49143490336 49144161864 49144161847 49147491359 49147877771 49148327056 49148326932 49148326890 49149080040 49149080102 49150228091 49150717144 49154809770 49154809832 49154809851 49226647563 49226647562 -->
 
 Every claim on this page names a run. `.github/scripts/check-evidence.sh` reads
 the marker above and asks GitHub for each run's conclusion, so a note cannot cite
 a run that failed or never happened. Historical failures stay in prose, where
 they belong: a red run and the fix it forced are part of the record.
+
+## 1.9.7 and 1.9.6 - WARP binds on the phone
+
+WARP was never a routing problem. 1.9.4's card fix made the phone say so
+plainly, the tunnel log named the failure (`Unable to update bind: permission
+denied`), and the audit log named the cause:
+
+> avc: denied { bind } ... tclass=netlink_route_socket comm="wireproxy"
+
+wg-go starts a `NETLINK_ROUTE` socket for its sticky-sockets feature, and
+Android's `untrusted_app` may not bind one. Root was the 1.9.5 guess and the
+phone rejected it: no KernelSU manager is installed, so no grant prompt can be
+answered, and the tunnel logged the same denial.
+
+What actually fixes it is a build flag with a tag of our own.
+`device/sticky_linux.go` carries no build tag, so an Android build compiles it
+in. `infinite-v0.1.7` vendors wg-go beside the tunnel source, tags
+`sticky_linux.go` files `!wg_android` and the default implementations
+`|| wg_android`, and builds `GOOS=linux`, `CGO_ENABLED=0`, static, with
+`-tags wg_android`. `GOOS=android` was tried first and rejected: `go build`
+refuses `android/amd64` without cgo, so only the arm64 leg built.
+
+The gate reads the linked binary, because `go list` still lists the file: if
+`createNetlinkRouteSocket` survives, the release fails instead of shipping a
+tunnel that cannot bind.
+
+### Hardware, OnePlus 11R (CPH2487), Android 17 / SDK 37, no root granted
+
+| Claim | Evidence |
+|---|---|
+| WARP comes up as an ordinary app | `POST /mode {"mode":"WARP"}` -> `{"ok":true,"ip":"2a09:bac5:3aff:2c5a::46b:4f","message":"WARP active (built in)","ms":1259}` |
+| It carries traffic | through the tunnel proxy `cdn-cgi/trace` reads `warp=on`, `colo=MRS`, `loc=IN` |
+| WireGuard completes a handshake | `warp-direct.log`: `Sending handshake initiation` / `Received handshake response` |
+| Stop takes it down | `POST /mode NONE` -> `ok:true`; `ps` shows no `wireproxy`; a direct `trace` reads `warp=off` and the carrier address |
+| The app tap works, not just the API | tapping **WARP** on the card reached `WARP connected` in 1.5 s; tapping **URnetwork** and back reached it again |
+| The card tells the truth | panel read `WARP connected`, `Mode WARP`, `Exit IP 2a09:bac1:36a0:18::3b6:23`, `Engine link connected` ([`warp-connected.png`](evidence/oneplus-11r-196/warp-connected.png)) |
+| A new address works on WARP | `POST /new-ip` -> `ok:true` in 24.6 s, `ip` changed, a new `WARP ok:true` row |
+| A new address retires its progress line (1.9.7) | after `new-ip`, `note` reads `WARP connected: <address>`, not `Changing WARP IP - attempt 1/15.` |
+| A repeated history row is not written | two `WARP ok:true` rows for two different addresses; no duplicates for one |
+
+| Run | Commit / tag | Result |
+|---|---|---|
+| [49142155615](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49142155615) | `2867357` | success - engine 0.1.6 host tests and both daemons |
+| [49143027332](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49143027332) | `infinite-v0.1.6` | success - the tag build published both daemons |
+| [49143490376](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49143490376) | `5b03124` | success - the docs marker for 1.9.5 |
+| [49143490372](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49143490372) | `5b03124` | success - 1.9.5 unit tests and both APKs |
+| [49143490336](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49143490336) | `5b03124` | success - the 1.9.5 emulator matrix |
+| [49144161864](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49144161864) | `app-v1.9.5` | success - the tag build published both APKs |
+| [49144161847](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49144161847) | `app-v1.9.5` | success - the tag's emulator matrix |
+| [49146979501](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49146979501) | `2744a9f` | failure - 0.1.7 with `GOOS=android` built arm64 and failed x86_64: `android/amd64 requires external (cgo) linking` |
+| [49147491359](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49147491359) | `5325d96` | success - the `wg_android` tag, both arches |
+| [49147877771](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49147877771) | `infinite-v0.1.7` | success - the tag build published both daemons |
+| [49148327056](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49148327056) | `8b55541` | success - the docs marker for 1.9.6 |
+| [49148326932](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49148326932) | `8b55541` | success - 1.9.6 unit tests and both APKs |
+| [49148326890](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49148326890) | `8b55541` | success - the 1.9.6 emulator matrix |
+| [49149080040](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49149080040) | `app-v1.9.6` | success - the tag build published both APKs |
+| [49149080102](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49149080102) | `app-v1.9.6` | success - the tag's emulator matrix |
+| [49150228091](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49150228091) | `12b8b67` | success - engine 0.1.8 host tests and both daemons |
+| [49150717144](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49150717144) | `infinite-v0.1.8` | success - the tag build published both daemons |
+| [49154809770](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49154809770) | `1780566` | success - the docs marker for 1.9.7 |
+| [49154809832](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49154809832) | `1780566` | success - 1.9.7 unit tests and both APKs |
+| [49154809851](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49154809851) | `1780566` | success - the 1.9.7 emulator matrix |
+| [49226647563](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49226647563) | `app-v1.9.7` | success - the tag build published both APKs |
+| [49226647562](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49226647562) | `app-v1.9.7` | success - the tag's emulator matrix |
+
+### Artifacts
+
+| Release | Asset | Bytes | SHA-256 |
+|---|---|---|---|
+| `infinite-v0.1.8` | `oc-infinite-android-aarch64.tar.gz` | 8,469,084 | `80d923628b55182f8afdb94531c57599e15ad88450dc682a705a4054ab926ffe` |
+| `infinite-v0.1.8` | `oc-infinite-android-x86_64.tar.gz` | 9,254,614 | `b86d2eafc04a9b23d6dab7850ba641c3e58749ecbc76753ce9cda1957bc9bdd7` |
+| `infinite-v0.1.7` | `oc-infinite-android-aarch64.tar.gz` | 8,468,542 | `2559d6ca63ffb76036cd95e0a714123a1b1710175cc7458f9be084a0ef3a22cc` |
+| `infinite-v0.1.7` | `oc-infinite-android-x86_64.tar.gz` | 9,254,262 | `de37b6d9713bbb643efd795b7c7933b5fdaf2fe66db9008be37706529736a56c` |
+| `app-v1.9.7` | `app-release.apk` (arm64-v8a) | 98,256,396 | `11df836099e6c1d1c20a71a7cc35b05159fc2c542324e571fec1fe1db6c44229` |
+| `app-v1.9.7` | `app-release-x86_64.apk` | 98,489,112 | `b0597de4a720c6ad6c8906031d07628b4eaf55a2ec64daae20180cc4b8264722` |
+| `app-v1.9.6` | `app-release.apk` (arm64-v8a) | 98,255,804 | `c7c407a131cea97356de56ef47de9c16b92031a79a071d2b41c9a2d482624240` |
+| `app-v1.9.6` | `app-release-x86_64.apk` | 98,488,616 | `379f773af43a4b99baee1d0138fdac2e1c7075405d9e6da93c12f0dde9e85daa` |
+
+### Not measured
+
+- 1.9.5's `su` path was never exercised with a grant: the phone has no KernelSU
+  manager, so no prompt could be answered. 1.9.6 removed the path and
+  `infinite-v0.1.7` builds the tunnel so no grant is needed.
+- Battery per hour and storage growth stay unmeasured (USB-powered,
+  non-debuggable release APK).
+- WARP through a real mobile-data handoff (roaming between networks) is not
+  measured; sticky sockets are what that costs, and they are off in this build.
+
+## 1.9.5 - WARP runs on the phone (wrong guess, kept for the record)
+
+`infinite-v0.1.6` routed the tunnel spawn through `su` with `exec`, so a rooted
+phone would keep the pid and Stop would kill the tunnel rather than a wrapper.
+On hardware it did nothing: the phone has no KernelSU manager installed, the
+grant prompt could never be answered, and the tunnel logged the same
+`Unable to update bind: permission denied`. The "WARP needs root" message it
+added was wrong and 1.9.6 removed it. Green runs are listed above because the
+build itself passed; the claim in its notes is what failed.
 
 ## 1.9.4 - a mode is not a route
 
