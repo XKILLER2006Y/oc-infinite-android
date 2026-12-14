@@ -74,27 +74,38 @@ jobs:
           script: |
             set -e
             gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
-            # Capture the screenshot and logs either way, then fail the job with
-            # the test status at the end.
             set +e
             gradle :app:connectedDebugAndroidTest --no-daemon
             tests=$?
             set -e
+            # Evidence is best-effort and never decides the job: a capture that
+            # fails twice is recorded as missing and the test status still speaks.
+            # run 49260274894 spent a green 30/30 run on `adb logcat -d` exiting
+            # 255, which says nothing about the build under test.
+            grab() {
+              local out=$1; shift
+              for attempt in 1 2; do
+                if "$@" > "$out" 2>&1; then return 0; fi
+                sleep 2
+              done
+              echo "capture failed: $*" > "$out"
+              return 0
+            }
             # Gradle uninstalls the APKs after the connected test run.
-            adb install -r app/build/outputs/apk/debug/app-x86_64-debug.apk
+            adb install -r app/build/outputs/apk/debug/app-x86_64-debug.apk || true
             adb shell pm grant ai.ocinfinity.mobile android.permission.POST_NOTIFICATIONS || true
             adb shell appops set ai.ocinfinity.mobile MANAGE_EXTERNAL_STORAGE allow || true
-            adb shell settings put global hide_error_dialogs 1
-            adb shell am force-stop ai.ocinfinity.mobile
-            adb shell am start -n ai.ocinfinity.mobile/.MainActivity
-            sleep 6
+            adb shell settings put global hide_error_dialogs 1 || true
+            adb shell am force-stop ai.ocinfinity.mobile || true
+            adb shell am start -n ai.ocinfinity.mobile/.MainActivity || true
             mkdir -p screenshots
-            adb exec-out screencap -p > screenshots/connect.png
             sleep 6
-            adb exec-out screencap -p > screenshots/connect-late.png
-            adb logcat -d > screenshots/logcat.txt
-            adb shell pidof ai.ocinfinity.mobile > screenshots/pid.txt || true
-            adb shell wm size >> screenshots/pid.txt
+            grab screenshots/connect.png adb exec-out screencap -p
+            sleep 6
+            grab screenshots/connect-late.png adb exec-out screencap -p
+            grab screenshots/logcat.txt adb logcat -d
+            grab screenshots/pid.txt adb shell pidof ai.ocinfinity.mobile
+            adb shell wm size >> screenshots/pid.txt 2>&1 || true
             # The engine boot test logs the real /api/info payload here.
             grep -E "EngineBootTest|ShippedToolsTest|AgentLoopTest|opencode" screenshots/logcat.txt > screenshots/engine-boot.txt || true
             exit $tests
