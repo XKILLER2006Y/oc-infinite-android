@@ -1,3 +1,21 @@
+# OC Infinite 1.9.16 - the APK has to be the version that was announced
+
+The channel checked two things before the installer saw a file: the download
+matched the published SHA-256, and the asset was the right ABI. Neither proves
+the file is the *release*. A release published with the wrong APK attached
+verifies perfectly and installs something nobody asked for, because the digest is
+of whatever was attached.
+
+The downloaded file is now read as an APK - `PackageManager.getPackageArchiveInfo`
+for the file itself - and its `versionName`/`versionCode` are compared with what
+is running. Not newer than the install means discarded and said so on the
+screen, because Android refuses a downgrade anyway and a file that cannot install
+is not a 98 MB promise. A file that cannot be read as an APK is discarded too.
+
+The verified status now names what it verified: `Verified v1.9.16 (30)`.
+
+---
+
 # OC Infinite 1.9.15 - the download says how far it is, and can be stopped
 
 A 98 MB transfer measured ten minutes on a slow relay here. The sheet showed a

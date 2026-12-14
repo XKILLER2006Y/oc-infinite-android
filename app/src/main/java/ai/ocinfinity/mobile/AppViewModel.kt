@@ -1232,15 +1232,45 @@ class AppViewModel @JvmOverloads constructor(
             }
             result.fold(
                 onSuccess = { apk ->
-                    ui = ui.copy(
-                        appUpdateBusy = false,
-                        appUpdateProgress = 100,
-                        appUpdateRate = 0,
-                        appUpdatePart = false,
-                        appUpdateStatus = "Verified. Android will ask before installing.",
-                    )
-                    AppUpdater.install(app, apk).onFailure { error ->
-                        ui = ui.copy(appUpdateStatus = "Could not open the installer: ${error.message}")
+                    // The digest proved the bytes; this proves the bytes are the
+                    // version that was announced. A mismatched release asset
+                    // passes every hash check and still installs the wrong app.
+                    val identity = AppUpdater.apkIdentity(app, apk)
+                    val installed = ui.appVersionCode.toLong()
+                    when {
+                        identity == null -> {
+                            apk.delete()
+                            ui = ui.copy(
+                                appUpdateBusy = false,
+                                appUpdateProgress = -1,
+                                appUpdateRate = 0,
+                                appUpdatePart = false,
+                                appUpdateStatus = "The downloaded file is not a readable APK, so it was discarded.",
+                            )
+                        }
+                        installed > 0 && !AppUpdater.newerThan(identity.versionCode, installed) -> {
+                            apk.delete()
+                            ui = ui.copy(
+                                appUpdateBusy = false,
+                                appUpdateProgress = -1,
+                                appUpdateRate = 0,
+                                appUpdatePart = false,
+                                appUpdateStatus = "That APK is ${identity.versionName} (${identity.versionCode}), " +
+                                    "which is not newer than the installed ${ui.appVersionName} (${ui.appVersionCode}). Discarded.",
+                            )
+                        }
+                        else -> {
+                            ui = ui.copy(
+                                appUpdateBusy = false,
+                                appUpdateProgress = 100,
+                                appUpdateRate = 0,
+                                appUpdatePart = false,
+                                appUpdateStatus = "Verified v${identity.versionName} (${identity.versionCode}). Android will ask before installing.",
+                            )
+                            AppUpdater.install(app, apk).onFailure { error ->
+                                ui = ui.copy(appUpdateStatus = "Could not open the installer: ${error.message}")
+                            }
+                        }
                     }
                 },
                 onFailure = { error ->

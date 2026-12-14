@@ -215,6 +215,31 @@ object AppUpdater {
         partOf(context, versionName).length() > 0
 
     /**
+     * What the APK file itself claims to be, read from the file rather than from
+     * the release JSON. The digest proves the bytes are the published ones; this
+     * proves the published asset is the release that was announced. A release
+     * with the wrong APK attached passes every hash check and still installs
+     * something nobody asked for.
+     *
+     * Null when the file is not a readable APK.
+     */
+    fun apkIdentity(context: Context, file: File): Identity? {
+        val info = context.packageManager.getPackageArchiveInfo(file.absolutePath, 0) ?: return null
+        val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.longVersionCode
+        } else {
+            @Suppress("DEPRECATION")
+            info.versionCode.toLong()
+        }
+        return Identity(info.versionName ?: "", code)
+    }
+
+    data class Identity(val versionName: String, val versionCode: Long)
+
+    /** Android refuses a downgrade, so a file that is not newer cannot be an update. */
+    fun newerThan(apkCode: Long, installedCode: Long): Boolean = apkCode > installedCode
+
+    /**
      * Downloads the APK and checks it against the published SHA-256. Returns the
      * file in the app's cache, ready for [install]. A cut-off or swapped download
      * never leaves this function as a success.

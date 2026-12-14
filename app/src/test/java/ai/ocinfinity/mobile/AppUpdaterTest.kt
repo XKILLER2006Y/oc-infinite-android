@@ -134,6 +134,13 @@ class AppUpdaterTest {
     }
 
     @Test
+    fun `only an apk newer than the install is an update`() {
+        assertTrue("a higher versionCode was refused", AppUpdater.newerThan(30, 29))
+        assertFalse("the same versionCode was accepted", AppUpdater.newerThan(29, 29))
+        assertFalse("a lower versionCode was accepted", AppUpdater.newerThan(28, 29))
+    }
+
+    @Test
     fun `a progress line says how much, how fast and how long`() {
         assertEquals("a size in MB", "93.7 MB", AppUpdater.size(98_280_832))
         assertEquals("a size in KB", "812 KB", AppUpdater.size(831_488))
