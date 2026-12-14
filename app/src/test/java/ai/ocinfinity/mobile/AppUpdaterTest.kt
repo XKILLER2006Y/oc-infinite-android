@@ -57,17 +57,17 @@ class AppUpdaterTest {
         // 1.9.10, not 1.9.9: string order would have picked the wrong one.
         assertEquals("app-v1.9.10", AppUpdater.newest(releases, null)?.tag)
         assertEquals(
+            "a newer release was not offered to an older install",
             "app-v1.9.10",
             AppUpdater.newest(releases, listOf(1, 9, 7))?.tag,
-            "a newer release was not offered to an older install",
         )
-        assertNull(
-            AppUpdater.newest(releases, listOf(1, 9, 10)),
+        assertTrue(
             "the installed version was offered back to itself",
+            AppUpdater.newest(releases, listOf(1, 9, 10)) == null,
         )
-        assertNull(
-            AppUpdater.newest(releases, listOf(2, 0, 0)),
+        assertTrue(
             "an older release was offered over a newer install",
+            AppUpdater.newest(releases, listOf(2, 0, 0)) == null,
         )
     }
 
