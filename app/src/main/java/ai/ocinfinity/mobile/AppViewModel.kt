@@ -1121,13 +1121,15 @@ class AppViewModel @JvmOverloads constructor(
         if (manual) ui = ui.copy(appUpdateBusy = true, appUpdateStatus = null)
         val app = getApplication<Application>()
         val installed = ui.appVersionName
+        val installedVersion = EngineUpdater.version(installed)
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
-                // Every verified APK is ~93 MiB and the cache kept every one of
-                // them. Pruning is bounded to this app's own update files and an
-                // hour of grace, so an install in progress is never undercut.
-                runCatching { AppUpdater.prune(app) }
-                runCatching { AppUpdater.newest(AppUpdater.fetch(), EngineUpdater.version(installed)) }
+                // Every verified APK is ~93 MiB. An APK older than the installed
+                // version can never be installed again, so it goes at the next
+                // start; the one matching the install is kept for an hour in case
+                // Android's installer is still reading it.
+                runCatching { AppUpdater.prune(app, installedVersion ?: emptyList()) }
+                runCatching { AppUpdater.newest(AppUpdater.fetch(), installedVersion) }
             }
             val release = result.getOrNull()
             val dismissed = prefs.dismissedAppUpdate

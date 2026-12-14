@@ -108,22 +108,51 @@ class AppUpdaterTest {
     }
 
     @Test
-    fun `only old update downloads are prunable`() {
+    fun `an apk older than the install can never be installed again`() {
         val now = 10_000_000_000L
         val hour = 60 * 60 * 1000L
+        val installed = listOf(1, 9, 11)
         val cached = listOf(
-            "update-1.9.9.apk" to now - 2 * hour,
-            "update-1.9.10.apk" to now - 5 * 60 * 1000L,
+            // Stale by version: Android refuses a downgrade, so these are garbage
+            // however recently they were written. This is the case the age-only
+            // rule got wrong - two updates inside an hour left 282 MB on the phone.
+            "update-1.9.9.apk" to now - 52 * 60 * 1000L,
+            "update-1.9.10.apk" to now - 26 * 60 * 1000L,
+            // The one the installer may still be reading.
+            "update-1.9.11.apk" to now - 5 * 60 * 1000L,
+            // An update in flight is never touched.
+            "update-1.9.12.apk" to now - 30 * 60 * 1000L,
+            // Not ours.
             "engine-download.tar.gz" to now - 90 * 60 * 1000L,
-            "update-notes.txt" to now - 90 * 60 * 1000L,
+            "open-1.9.9.apk" to now - 90 * 60 * 1000L,
         )
-        // The fresh one stays: Android's installer may still be reading it.
-        assertEquals(listOf("update-1.9.9.apk"), AppUpdater.prunable(cached, now))
-        assertTrue(AppUpdater.prunable(emptyList(), now).isEmpty())
-        // Nothing about the cache is prunable when everything is new.
+        assertEquals(
+            listOf("update-1.9.9.apk", "update-1.9.10.apk"),
+            AppUpdater.prunable(cached, installed, now),
+        )
+        // The installed version's own APK goes once it is past the grace.
+        assertEquals(
+            listOf("update-1.9.11.apk"),
+            AppUpdater.prunable(listOf("update-1.9.11.apk" to now - 2 * hour), installed, now),
+        )
+        // An unknown install falls back to age alone, and nothing is new enough
+        // to be pruned when everything is fresh.
+        assertEquals(
+            listOf("update-1.0.0.apk"),
+            AppUpdater.prunable(listOf("update-1.0.0.apk" to now - 2 * hour), emptyList(), now),
+        )
         assertTrue(
-            AppUpdater.prunable(listOf("update-2.0.0.apk" to now - 1000L), now).isEmpty(),
+            AppUpdater.prunable(listOf("update-2.0.0.apk" to now - 1000L), emptyList(), now).isEmpty(),
         )
+        assertTrue(AppUpdater.prunable(emptyList(), installed, now).isEmpty())
+    }
+
+    @Test
+    fun `only update apk names carry a version`() {
+        assertEquals(listOf(1, 9, 11), AppUpdater.versionOf("update-1.9.11.apk"))
+        assertNull(AppUpdater.versionOf("open-1.9.11.apk"))
+        assertNull(AppUpdater.versionOf("update-1.9.11.txt"))
+        assertNull(AppUpdater.versionOf("engine-download.tar.gz"))
     }
 
     @Test

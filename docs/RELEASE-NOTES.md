@@ -1,3 +1,20 @@
+# OC Infinite 1.9.12 - the pruner knows which APKs can never be installed again
+
+1.9.11 pruned by age: anything older than an hour. On the phone that deleted
+nothing. Two updates landed inside one hour (1.9.9 at 13:28, 1.9.10 at 13:54),
+so both files were still inside the grace when 1.9.11 started - 282 MB of APKs
+that could never be installed again sitting in the cache, and the rule said keep
+them.
+
+An APK whose version is older than the installed one cannot be installed at all:
+Android refuses a downgrade. That is the real test, and it does not depend on the
+clock. The pruner now deletes those the moment the update succeeds, keeps the APK
+matching the installed version for an hour in case Android's installer is still
+reading it, and never touches one newer than the install, which is an update in
+flight.
+
+---
+
 # OC Infinite 1.9.11 - the app stops hoarding old updates
 
 Every verified APK is about 93 MiB, and nothing deleted one after the install.

@@ -112,28 +112,51 @@ object AppUpdater {
     fun abiOf(asset: String): String = if (asset == ASSET_X86_64) "x86_64" else "arm64-v8a"
 
     /**
-     * Which cached downloads are old enough to delete. A verified APK is ~93 MiB
-     * and nothing removed it after the install, so the cache grew by the size of
-     * every update ever run. An hour of grace keeps the file alive while Android's
-     * installer is still reading it - deleting the file under an open prompt would
-     * fail an install that had already been verified.
+     * Which cached downloads are provably useless.
+     *
+     * Age alone was the first rule and it was wrong: two updates inside an hour
+     * left 282 MB of APKs that could never be installed again, because every
+     * update finished successfully and none was in flight. An APK whose version
+     * is older than the installed one cannot be installed at all - Android
+     * refuses a downgrade - so it is garbage the moment the update succeeds,
+     * however new the file is. The age grace is kept for one case only: the APK
+     * matching the version that is installed right now, because Android's
+     * installer may still be reading it. Anything newer than the install is an
+     * update in flight and is never touched.
      */
     fun prunable(
         cached: List<Pair<String, Long>>,
+        installed: List<Int>,
         now: Long,
         graceMillis: Long = 60 * 60 * 1000L,
     ): List<String> = cached
-        .filter { (name, _) -> name.startsWith("update-") && name.endsWith(".apk") }
-        .filter { (_, modified) -> now - modified > graceMillis }
-        .map { (name, _) -> name }
+        .mapNotNull { (name, modified) ->
+            val version = versionOf(name) ?: return@mapNotNull null
+            val stale = installed.isNotEmpty() && EngineUpdater.compare(version, installed) < 0
+            val inFlight = installed.isNotEmpty() && EngineUpdater.compare(version, installed) > 0
+            when {
+                stale -> name
+                inFlight -> null
+                // The one the installer may be reading, or an unknown install.
+                now - modified > graceMillis -> name
+                else -> null
+            }
+        }
+
+    /** `update-1.9.11.apk` to `[1, 9, 11]`; null when the name is not ours. */
+    fun versionOf(name: String): List<Int>? {
+        if (!name.startsWith("update-") || !name.endsWith(".apk")) return null
+        val version = EngineUpdater.version(name.removeSuffix(".apk").removePrefix("update-"))
+        return version
+    }
 
     /** Deletes what [prunable] names. Returns the count, for the log. */
-    fun prune(context: Context, now: Long = System.currentTimeMillis()): Int {
+    fun prune(context: Context, installed: List<Int>, now: Long = System.currentTimeMillis()): Int {
         val cached = context.cacheDir.listFiles().orEmpty()
             .filter { it.isFile }
             .map { it.name to it.lastModified() }
         var removed = 0
-        prunable(cached, now).forEach { name ->
+        prunable(cached, installed, now).forEach { name ->
             if (File(context.cacheDir, name).delete()) removed++
         }
         return removed
