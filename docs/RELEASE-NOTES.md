@@ -1,3 +1,20 @@
+# OC Infinite 1.9.11 - the app stops hoarding old updates
+
+Every verified APK is about 93 MiB, and nothing deleted one after the install.
+The cache kept every update the phone had ever run: 1.9.9, 1.9.10, and the next
+one, each still on disk.
+
+A start now prunes `update-*.apk` from this app's own cache, with an hour of
+grace so a file is never deleted under Android's installer while an already
+verified install is being completed. Nothing outside that pattern is touched.
+`prunable` is pure and tested; `prune` does the deleting and returns a count.
+
+Verified on the phone: 1.9.10 updated to 1.9.11 through its own channel, and the
+installer opened directly - no chooser - because 1.9.10 was the build that
+started addressing the package installer by name.
+
+---
+
 # OC Infinite 1.9.10 - the update opens the installer, not a chooser
 
 On this phone `ACTION_VIEW` for an APK is answered by nine apps: Termux, App

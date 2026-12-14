@@ -111,6 +111,34 @@ object AppUpdater {
     /** `app-release-x86_64.apk` is "x86_64"; the plain asset is the phone build. */
     fun abiOf(asset: String): String = if (asset == ASSET_X86_64) "x86_64" else "arm64-v8a"
 
+    /**
+     * Which cached downloads are old enough to delete. A verified APK is ~93 MiB
+     * and nothing removed it after the install, so the cache grew by the size of
+     * every update ever run. An hour of grace keeps the file alive while Android's
+     * installer is still reading it - deleting the file under an open prompt would
+     * fail an install that had already been verified.
+     */
+    fun prunable(
+        cached: List<Pair<String, Long>>,
+        now: Long,
+        graceMillis: Long = 60 * 60 * 1000L,
+    ): List<String> = cached
+        .filter { (name, _) -> name.startsWith("update-") && name.endsWith(".apk") }
+        .filter { (_, modified) -> now - modified > graceMillis }
+        .map { (name, _) -> name }
+
+    /** Deletes what [prunable] names. Returns the count, for the log. */
+    fun prune(context: Context, now: Long = System.currentTimeMillis()): Int {
+        val cached = context.cacheDir.listFiles().orEmpty()
+            .filter { it.isFile }
+            .map { it.name to it.lastModified() }
+        var removed = 0
+        prunable(cached, now).forEach { name ->
+            if (File(context.cacheDir, name).delete()) removed++
+        }
+        return removed
+    }
+
     /** `sha256:ab…` to the bare lowercase hex, or empty when GitHub did not publish one. */
     fun digest(raw: String): String {
         val text = raw.trim().lowercase()

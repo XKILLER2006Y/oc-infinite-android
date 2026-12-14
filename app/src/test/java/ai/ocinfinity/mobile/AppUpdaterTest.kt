@@ -108,6 +108,25 @@ class AppUpdaterTest {
     }
 
     @Test
+    fun `only old update downloads are prunable`() {
+        val now = 10_000_000_000L
+        val hour = 60 * 60 * 1000L
+        val cached = listOf(
+            "update-1.9.9.apk" to now - 2 * hour,
+            "update-1.9.10.apk" to now - 5 * 60 * 1000L,
+            "engine-download.tar.gz" to now - 90 * 60 * 1000L,
+            "update-notes.txt" to now - 90 * 60 * 1000L,
+        )
+        // The fresh one stays: Android's installer may still be reading it.
+        assertEquals(listOf("update-1.9.9.apk"), AppUpdater.prunable(cached, now))
+        assertTrue(AppUpdater.prunable(emptyList(), now).isEmpty())
+        // Nothing about the cache is prunable when everything is new.
+        assertTrue(
+            AppUpdater.prunable(listOf("update-2.0.0.apk" to now - 1000L), now).isEmpty(),
+        )
+    }
+
+    @Test
     fun `the installer is named, not chosen`() {
         // A real phone answers ACTION_VIEW for an APK with file managers, Termux
         // and App Manager too. The installer is the only right answer.

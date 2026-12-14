@@ -1121,6 +1121,10 @@ class AppViewModel @JvmOverloads constructor(
         if (manual) ui = ui.copy(appUpdateBusy = true, appUpdateStatus = null)
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
+                // Every verified APK is ~93 MiB and the cache kept every one of
+                // them. Pruning is bounded to this app's own update files and an
+                // hour of grace, so an install in progress is never undercut.
+                runCatching { AppUpdater.prune(app) }
                 runCatching { AppUpdater.newest(AppUpdater.fetch(), EngineUpdater.version(ui.appVersionName)) }
             }
             val release = result.getOrNull()
