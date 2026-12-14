@@ -1,11 +1,116 @@
 # Verification
 
-<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 48968513205 48968811816 48969095898 48969496405 48969824048 48970719041 48970719202 48972736585 48973065051 48974242442 48974242470 48974399068 48974398956 48975325285 48975325338 48980472940 48980472934 48988004846 48988304337 48989104294 48990814552 48990814579 48990814590 48992078637 48992090700 48992090728 48996412020 48996825147 48997255931 48997828043 48997828072 48998140220 48998140251 49091658270 49092206541 49092757118 49093694120 49093697934 49095566862 49096272382 49096805985 49097585140 49097587789 49100585943 49100941899 49101477297 49101837997 49101838121 49102520784 49102520747 49103408173 49103785463 49103785527 49103782510 49124355781 49125401035 49125400940 49126468288 49126468304 49128614268 49129831441 49130655343 49130961576 49131463416 49131463478 49133398569 49134079133 49134079271 49136893852 49136893858 49136893812 49137509486 49137509465 49140669182 49142155615 49143027332 49143490376 49143490372 49143490336 49144161864 49144161847 49147491359 49147877771 49148327056 49148326932 49148326890 49149080040 49149080102 49150228091 49150717144 49154809770 49154809832 49154809851 49226647563 49226647562 49231322862 49231897614 49232524512 49232524550 49234246118 49234793654 49234793741 49236995604 49237486173 49237486179 49238149060 49238149081 49241193925 49241193961 49241825276 49244258193 49244417533 49244417557 49245048090 49245048109 49247235167 49247235193 49248277275 49248277377 49248277424 49249537087 49249537196 -->
+<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 48968513205 48968811816 48969095898 48969496405 48969824048 48970719041 48970719202 48972736585 48973065051 48974242442 48974242470 48974399068 48974398956 48975325285 48975325338 48980472940 48980472934 48988004846 48988304337 48989104294 48990814552 48990814579 48990814590 48992078637 48992090700 48992090728 48996412020 48996825147 48997255931 48997828043 48997828072 48998140220 48998140251 49091658270 49092206541 49092757118 49093694120 49093697934 49095566862 49096272382 49096805985 49097585140 49097587789 49100585943 49100941899 49101477297 49101837997 49101838121 49102520784 49102520747 49103408173 49103785463 49103785527 49103782510 49124355781 49125401035 49125400940 49126468288 49126468304 49128614268 49129831441 49130655343 49130961576 49131463416 49131463478 49133398569 49134079133 49134079271 49136893852 49136893858 49136893812 49137509486 49137509465 49140669182 49142155615 49143027332 49143490376 49143490372 49143490336 49144161864 49144161847 49147491359 49147877771 49148327056 49148326932 49148326890 49149080040 49149080102 49150228091 49150717144 49154809770 49154809832 49154809851 49226647563 49226647562 49231322862 49231897614 49232524512 49232524550 49234246118 49234793654 49234793741 49236995604 49237486173 49237486179 49238149060 49238149081 49241193925 49241193961 49241825276 49244258193 49244417533 49244417557 49245048090 49245048109 49247235167 49247235193 49248277275 49248277377 49248277424 49249537087 49249537196 49259501307 49259501346 49259501358 49260274666 49260283225 49260283407 49260283450 49261248236 49263209270 49264924126 49264924141 49264924194 49266236567 49266873404 49266873505 49266873665 49268087926 49268836253 49269184794 49269184862 49270010893 49273283790 49273283793 49273283970 49274550109 -->
 
 Every claim on this page names a run. `.github/scripts/check-evidence.sh` reads
 the marker above and asks GitHub for each run's conclusion, so a note cannot cite
 a run that failed or never happened. Historical failures stay in prose, where
 they belong: a red run and the fix it forced are part of the record.
+
+## 1.9.18 - 1.9.13, the channel under load
+
+Six releases, every one of them driven by something the phone or the device job
+did rather than by something the code looked like.
+
+### 1.9.18 - a start outranks a queued stop, and the rate counts this attempt
+
+The device job caught a real defect behind a `PtyTest` failure on `emulator-36`:
+
+```
+Long monitor contention with owner Instr at
+EngineRuntime.start-IoAF18A(android.content.Context)(EmbeddedEngine.kt:122)
+waiters=0 in void EngineRuntime.stop() for 1.047s
+```
+
+`EngineService.stop()` is a fire-and-forget intent. Android delivers
+`ACTION_STOP` on the main thread and the actual `EngineRuntime.stop()` runs on
+the service worker, so a caller that stopped the engine and then started it again
+had its own stop arrive late and kill the engine it had just brought up.
+
+`EngineRuntime` now carries a start/stop token. `start()` and `requestStop()` both
+bump it and `runStopIfCurrent(token)` does nothing when a newer request has
+happened since. Newest request wins. `EngineRuntimeTest` asserts a superseded
+token is not current.
+
+The same release fixes the rate on the download line: a stopped-and-continued
+transfer read `at 777 KB/s` on the phone while the connection was doing about a
+third of that, because the resumed prefix was counted as if it had just arrived.
+`transferRate(written, baseline, elapsed)` starts counting at the first chunk of
+this attempt.
+
+### 1.9.17 - the silenced releases are visible, and can be un-silenced
+
+**Later** was a one-way door: a dismissed tag was never announced again and
+nothing on the sheet said which ones had been silenced. The sheet now carries a
+**Silenced** row (`silencedLine`, oldest first - `1.9.13, 1.9.15`) and an
+**Announce them again** button that forgets every dismissal and asks once more.
+
+### 1.9.16 - the APK must be the version that was announced
+
+The digest proves the bytes are the published ones and the ABI check proves they
+fit this phone. Neither says the file *is* the release: an asset attached to the
+wrong tag hashes perfectly and installs something nobody asked for.
+
+`apkIdentity` reads the downloaded file with `PackageManager.getPackageArchiveInfo`
+and `newerThan(apkCode, installedCode)` decides. A file that is not newer, or not
+a readable APK, is discarded with the reason on screen - Android refuses a
+downgrade anyway, so a file that cannot install is not a 98 MB promise.
+
+### 1.9.15 - the download says how far it is, and can be stopped
+
+98 MB took 663 s on the phone's relay (measured on the 1.9.14 hop). The sheet
+showed a percentage and nothing else, so slow and dead looked identical, and the
+only way out of a running transfer was to kill the app.
+
+The line is now `34.2 MB of 93.7 MB at 320 KB/s - 3 min left`, with no estimate at
+all when the rate is unknown. **Stop** cancels between chunks - closing the stream
+mid-write leaves a corrupt tail - the bytes already written survive, and the
+button then reads **Continue download** because that part file is what 1.9.13's
+resume picks up. `download()` takes an `isActive` probe, so stopping is
+cooperative instead of fighting the socket.
+
+### 1.9.14 - Later remembers every release
+
+**Later** stored one tag, so dismissing 1.9.13 and then 1.9.14 forgot the first
+and a re-listed release would be announced again to someone who had said no. The
+dismissals are a set now, one per line, and the 1.9.8 field is still read once so
+an upgrade keeps what was dismissed.
+
+### 1.9.13 - a cut-off download resumes, and the channel is asked on return
+
+Bytes went straight to the final file, so a killed app lost the transfer. They
+land in `update-<version>.apk.part`, a retry sends `Range: bytes=<n>-`, `206`
+appends and `200` means the server ignored the range. The digest is still taken
+over the assembled whole before the rename, so a resumed download carries the same
+guarantee as a fresh one. A part survives a cut-off and is deleted on a digest
+mismatch, because resuming on wrong bytes only stays wrong. `versionOf` reads
+`.part` names, so a stale part ages out with its version.
+
+The channel was asked once, on start, so a phone left on a session never saw a
+release that landed meanwhile. Coming back asks again, throttled by
+`shouldRecheck` to once per fifteen minutes.
+
+### The device job stopped failing green runs
+
+| Run | What went wrong |
+|---|---|
+| [49259105688](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49259105688) | `assertEquals(Long, Long, String)` - JUnit's three-arg form is `(message, expected, actual)`, and this file has now been bitten by it twice |
+| [49260274894](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49260274894) | all 30 tests passed on `emulator-36`, then `adb logcat -d` exited 255 while writing the evidence file and the job went red |
+| [49261248389](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49261248389) | the same capture, plus `ConnectScreenTest` timing out twice on API 34 while API 36 was green |
+| [49262045025](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49262045025) | the first fix - a `grab()` shell function - died with `syntax error: end of file unexpected`: the runner feeds the script to `sh -c` one line at a time and cut the body at its first line |
+| [49262951299](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49262951299) | the 60 s `ConnectScreenTest` change alone, on a run whose device job still carried the broken capture |
+| [49268835937](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49268835937) | `sortedBy` cannot key on `List<Int>`; the silenced-line sort needed zero-padded version strings |
+| [49271611143](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49271611143) | `PtyTest` failed on `emulator-36` with `engine died before it answered /api/info`; the logcat named the cause - the queued stop above |
+
+The capture fix is per line, because that is the shape the runner accepts: try,
+retry once, then write the reason into the file that was supposed to hold
+evidence. `exit $tests` is unchanged, so the tests still decide the job.
+`ConnectScreenTest` got 60 s **and** a timeout that names every string that was on
+screen when it gave up.
+
+Both proven on `49263209270`: `emulator-34 = success`, `emulator-36 = success`, on
+the commit carrying both fixes. The `PtyTest` cause was then proven fixed on
+`49273283970`: both emulators green with the token in place.
 
 ## 1.9.12 - 1.9.8, the app channel
 

@@ -140,6 +140,11 @@ class AppUpdaterTest {
         assertEquals(500_000L, AppUpdater.transferRate(16_000_000, 14_000_000, 4_000))
         assertEquals("nothing moved yet", 0L, AppUpdater.transferRate(14_000_000, 14_000_000, 4_000))
         assertEquals("no time passed", 0L, AppUpdater.transferRate(16_000_000, 14_000_000, 0))
+        // The first half second is a burst; extrapolating it read 2.6 MB/s on a
+        // link doing 286 KB/s, so a young attempt reports no rate at all.
+        assertEquals("a burst was reported as a rate", 0L, AppUpdater.transferRate(15_000_000, 14_000_000, 500))
+        assertEquals("a young attempt was reported", 0L, AppUpdater.transferRate(15_000_000, 14_000_000, 2_999))
+        assertEquals(1_000_000L, AppUpdater.transferRate(17_000_000, 14_000_000, 3_000))
     }
 
     @Test

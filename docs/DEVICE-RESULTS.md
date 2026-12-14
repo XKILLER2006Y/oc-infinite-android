@@ -357,6 +357,50 @@ the APK matching the running version was kept for the installer.
 The 1.9.11 -> 1.9.12 hop also reached `Update this app?` at 598 s with **no
 chooser**, so the installer handoff is proven twice on two different builds.
 
+### 1.9.13 - 1.9.17 - stop, continue, and what a dismissal means
+
+| Release | The channel said | Installed |
+|---|---|---|
+| 1.9.13 | `1.9.13 is available` at 3 s from 1.9.12; **Later**; force-stop and relaunch did not announce it again | no - dismissed |
+| 1.9.14 | `1.9.14 is available` at 3 s from 1.9.12 | yes - installer prompt at 663 s, `Update this app?`, no chooser, `versionCode=28` |
+| 1.9.15 | `1.9.15 is available` at 3 s from 1.9.14, with `app-v1.9.13` already dismissed | no - dismissed |
+| 1.9.16 | `1.9.16 is available` at 3 s from 1.9.14, with 1.9.15 dismissed | yes - prompt at 419 s, `versionCode=30` |
+| 1.9.17 | `1.9.17 is available` at 3 s from 1.9.16 | yes - `versionCode=31` |
+
+**The dismissal matrix, on hardware.** 1.9.13 was dismissed while on 1.9.12.
+1.9.14 and 1.9.15 were still announced. 1.9.15 was dismissed while on 1.9.14, and
+1.9.16 was announced anyway. That is the rule working in both directions: a
+dismissed release stays quiet, the next one is announced - and the tag carried
+across the 1.9.8 single-field upgrade did not silence anything.
+
+**Stop and continue, measured on 1.9.16 while updating to 1.9.17.** The sheet
+read
+
+```
+8% - 7.5 MB of 93.7 MB at 261 KB/s - 5 min left
+```
+
+at `update-1.9.17.apk.part = 8,359 KB`. **Stop** then read
+`Download stopped. 8.4 MB is kept, so Download continues from there.` with
+`part = 9,031 KB`, and ten seconds later it was **still 9,031 KB** - the transfer
+really stopped. The button read **Continue download**. Tapping it took the file
+to 14,047 KB and the line to
+
+```
+14% - 13.1 MB of 93.7 MB at 777 KB/s - 1 min left
+```
+
+which is a resume, not a restart, and the installer prompt followed at 383 s.
+
+**The rate was wrong there, and 1.9.18 fixes it.** 777 KB/s was computed over the
+resumed prefix as well as the moved bytes, so a resumed transfer looked faster the
+more of it had been resumed. `transferRate(written, baseline, elapsed)` counts
+only bytes moved in this attempt.
+
+**Cache, every hop:** the start after each install left exactly one APK, the one
+matching the running version - `du -sk` read 97,101 KB / 97,105 KB with one file
+at each of 1.9.12, 1.9.16 and 1.9.17.
+
 ### Owed, honestly
 
 - The 1.9.5 `su` path was never exercised with a grant (no manager app on this
@@ -373,3 +417,11 @@ chooser**, so the installer handoff is proven twice on two different builds.
   /data/data/ai.ocinfinity.mobile/cache` reads the app's own cache without root,
   which is how the update-APK growth was found and then shown to be pruned. The
   earlier "storage growth is unmeasurable" line was wrong.
+- The dismissed set holding **two** tags at once is unit-tested only. On hardware
+  the set always carried one live tag plus whatever the 1.9.8 field was migrated
+  from, and the behaviour proved was the one that matters: a dismissed release is
+  quiet, the next is announced. A second dismissal never being forgotten cannot
+  show itself on a phone without re-publishing a tag.
+- `ConnectScreenTest`'s 60 s budget was proven on `49273283970` (both emulators
+  green), but the *timeout message* - the one that names the screen - has never
+  fired on hardware, so its text is unproven until a run fails again.

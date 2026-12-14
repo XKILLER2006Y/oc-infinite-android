@@ -1,3 +1,22 @@
+# OC Infinite 1.9.19 - no rate from a burst, and a line that moves
+
+The 1.9.18 fix made the rate count only this attempt's bytes, and the phone
+immediately showed the next way that number lies: half a second after a resume it
+read `31% - 29.1 MB of 93.7 MB at 2.6 MB/s - under a minute left` on a link
+measured at 286 KB/s. The first half second is a burst, and extrapolating it gave
+an estimate ten times too fast.
+
+Two changes, both from that measurement:
+
+- `transferRate` reports nothing until three seconds of this attempt exist, so a
+  young transfer shows `29.1 MB of 93.7 MB` and no speed or time. No number beats
+  a wrong one.
+- the sheet updates once a second as well as on every percent step. Between
+  percent steps the byte count and the rate sat frozen for four seconds at a time,
+  which reads as a stalled download.
+
+---
+
 # OC Infinite 1.9.18 - the rate counts only the bytes this attempt moved, and a start outranks a queued stop
 
 Two things the phone and CI found on the same day.

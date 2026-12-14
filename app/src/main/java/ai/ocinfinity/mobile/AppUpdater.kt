@@ -368,10 +368,20 @@ object AppUpdater {
      * downloaded now, so counting it makes a resumed transfer look faster than
      * the connection is - which is the one thing this line exists to be honest
      * about.
+     *
+     * Nothing is reported from less than [minimumMillis] of transfer: the first
+     * half second is a burst, and extrapolating it produced `2.6 MB/s - under a
+     * minute left` on a link measured at 286 KB/s. No number is better than a
+     * wrong one.
      */
-    fun transferRate(written: Long, baseline: Long, elapsedMillis: Long): Long {
+    fun transferRate(
+        written: Long,
+        baseline: Long,
+        elapsedMillis: Long,
+        minimumMillis: Long = 3_000,
+    ): Long {
         val moved = written - baseline
-        if (moved <= 0 || elapsedMillis <= 0) return 0
+        if (moved <= 0 || elapsedMillis <= 0 || elapsedMillis < minimumMillis) return 0
         return moved * 1000 / elapsedMillis
     }
 

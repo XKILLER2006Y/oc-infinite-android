@@ -1212,7 +1212,8 @@ class AppViewModel @JvmOverloads constructor(
             appUpdateStatus = "Downloading ${release.versionName}…",
         )
         appDownloadJob = viewModelScope.launch {
-            val lastPercent = longArrayOf(-1L)
+            // [0] last percent, [1] when the sheet was last updated.
+            val lastPercent = longArrayOf(-1L, 0L)
             val main = android.os.Handler(android.os.Looper.getMainLooper())
             // The rate covers this attempt only: on a resumed transfer the bytes
             // already on disk were not downloaded now, and counting them makes
@@ -1229,10 +1230,13 @@ class AppViewModel @JvmOverloads constructor(
                     val percent = if (total > 0) ((written * 100) / total).toInt() else -1
                     val elapsed = (System.currentTimeMillis() - startedAt[0]).coerceAtLeast(1)
                     val rate = AppUpdater.transferRate(written, baseline[0], elapsed)
-                    // The callback fires per 64 KiB, off the main thread; only
-                    // publish visible changes, and only from the main thread.
-                    if (percent != lastPercent[0].toInt() || percent < 0) {
+                    // The callback fires per 64 KiB, off the main thread. Publish
+                    // on a percent step or once a second, so the byte count and
+                    // the rate are not frozen between steps; only from main.
+                    val now = System.currentTimeMillis()
+                    if (percent != lastPercent[0].toInt() || percent < 0 || now - lastPercent[1] >= 1000) {
                         lastPercent[0] = percent.toLong()
+                        lastPercent[1] = now
                         main.post {
                             ui = ui.copy(
                                 appUpdateProgress = percent,
