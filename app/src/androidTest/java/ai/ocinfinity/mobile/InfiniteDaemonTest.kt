@@ -8,6 +8,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -27,11 +28,35 @@ import java.util.concurrent.TimeUnit
 class InfiniteDaemonTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
+    @Before
+    fun setUp() {
+        // Every test class runs in one instrumentation process, and `start`
+        // adopts an engine that is already alive - which skips the route engine
+        // this class is about. Run 49281853306 failed here on `route engine not
+        // running: null` because the class before it left a child behind.
+        EngineService.stop(context)
+        runCatching { context.stopService(android.content.Intent(context, EngineService::class.java)) }
+        EngineRuntime.stop()
+        InfiniteDaemon.stop()
+        awaitEngineClosed()
+    }
+
     @After
     fun tearDown() {
         EngineRuntime.stop()
         InfiniteDaemon.stop()
     }
+
+    /** The port must be free before a start: an adopted child answers as ours. */
+    private fun awaitEngineClosed() {
+        val deadline = System.currentTimeMillis() + 30_000
+        while (System.currentTimeMillis() < deadline && enginePortOpen()) Thread.sleep(150)
+    }
+
+    private fun enginePortOpen(): Boolean = runCatching {
+        Socket().use { it.connect(InetSocketAddress("127.0.0.1", EngineRuntime.PORT), 200) }
+        true
+    }.getOrElse { false }
 
     @Test(timeout = 120_000)
     fun theRouteEngineStartsAndReportsItself() {

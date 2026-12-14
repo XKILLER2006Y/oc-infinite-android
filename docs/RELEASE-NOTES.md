@@ -1,3 +1,38 @@
+# OC Infinite 1.9.21 - a start cannot adopt a corpse, and an adopted engine keeps its route engine
+
+`emulator-34` failed `theRouteEngineStartsAndReportsItself` with
+`route engine not running: null` while `emulator-36` passed the same build. The
+logcat said why, in one line:
+
+```
+Long monitor contention with owner oc-engine at EngineRuntime.start(EmbeddedEngine.kt:139)
+waiters=0 in EngineRuntime.start for 708ms
+```
+
+Two holes, both of them the same lie in different clothes:
+
+- **`stop()` did not wait for its own kill.** `waitFor(3 s)` then
+  `destroyForcibly()` and straight on: a process that answered HTTP while it was
+  dying was still adopted by the next `start`, which reported success from a
+  socket that was closing.
+- **`start()` skipped the route engine when it adopted an engine.** Both early
+  returns - a live child, and a port that answers as ours - returned before
+  `InfiniteDaemon.start`. So an adopted engine came with whatever daemon happened
+  to exist, including none. The class comment on `InfiniteDaemon.start` already
+  promised the opposite: an engine adopted from a previous app process brings its
+  daemon with it.
+
+`stop()` now waits after a forcible kill as well, and `ensureRouteEngine` runs on
+both early returns: if the daemon does not answer, it is started and the reason
+kept in `infiniteError` when it cannot be.
+
+`InfiniteDaemonTest` also stops the service, the engine and the daemon in
+`@Before` and waits for the port to close. A class in the same instrumentation
+process must not depend on what the class before it left running - that is what
+made this look flaky instead of wrong.
+
+---
+
 # OC Infinite 1.9.20 - a silent transfer is stopped and named, not left at 0%
 
 The phone sat on `0% - 0 B of 93.7 MB` for two minutes on a resumed transfer that

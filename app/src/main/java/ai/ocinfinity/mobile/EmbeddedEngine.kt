@@ -120,7 +120,13 @@ object EngineRuntime {
         // Any stop requested before this moment is now pointless.
         lastStartAt = android.os.SystemClock.elapsedRealtime()
         val current = process
-        if (current != null && current.isAlive) return Result.success(Unit)
+        if (current != null && current.isAlive) {
+            // An engine that is already up did not start the route engine. A
+            // daemon that is down would leave the app with no route while this
+            // says success.
+            ensureRouteEngine(context)
+            return Result.success(Unit)
+        }
 
         if (!available(context)) {
             lastError = "This build has no embedded Node runtime"
@@ -144,6 +150,7 @@ object EngineRuntime {
                 is Port.Ours -> {
                     adoptedPid = port.pid
                     port.pid?.let { rememberPid(context, it) }
+                    ensureRouteEngine(context)
                     return Result.success(Unit)
                 }
 
@@ -245,10 +252,20 @@ object EngineRuntime {
         stop()
     }
 
+    @Synchronized
     fun stop() {
         process?.let { running ->
             running.destroy()
-            if (!running.waitFor(3, TimeUnit.SECONDS)) running.destroyForcibly()
+            // A start that follows this return must not adopt a corpse: the
+            // engine answers HTTP for a moment while it dies, so an unwaited
+            // SIGKILL left `start` reporting success from a socket that was
+            // closing - and, because the adopt path used to skip the route
+            // engine, no daemon behind it (run 49281853306, `route engine not
+            // running: null`).
+            if (!running.waitFor(3, TimeUnit.SECONDS)) {
+                running.destroyForcibly()
+                running.waitFor(3, TimeUnit.SECONDS)
+            }
         }
         process = null
         adoptedPid?.let { pid ->
@@ -261,6 +278,24 @@ object EngineRuntime {
         // the route engine too, so nothing keeps a tunnel open in the
         // background.
         InfiniteDaemon.stop()
+    }
+
+    /**
+     * An engine that was already running skipped the route engine start, so a
+     * daemon that is down leaves the app with no route while [start] reports
+     * success. Bring it up and keep the reason when it cannot come up.
+     *
+     * The engine reads its proxy environment once, at spawn, so a daemon started
+     * after it only serves the next engine. That is still less of a lie than a
+     * start that says yes with no route engine behind it, and the watchdog
+     * restarts the engine when it goes away.
+     */
+    private fun ensureRouteEngine(context: Context) {
+        if (InfiniteDaemon.health(context)) return
+        // Adoption happens before the engine answers, so give the daemon the
+        // whole start budget rather than one probe of a machine that is still
+        // booting.
+        infiniteError = InfiniteDaemon.start(context).exceptionOrNull()?.message
     }
 
     private fun killPid(pid: Long) {
