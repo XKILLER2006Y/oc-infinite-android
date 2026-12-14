@@ -1134,8 +1134,8 @@ class AppViewModel @JvmOverloads constructor(
                 runCatching { AppUpdater.newest(AppUpdater.fetch(), installedVersion) }
             }
             val release = result.getOrNull()
-            val dismissed = prefs.dismissedAppUpdate
-            val announce = release != null && release.tag != dismissed
+            val dismissed = prefs.dismissedAppUpdates
+            val announce = release != null && release.tag !in dismissed
             ui = ui.copy(
                 appUpdateBusy = false,
                 appUpdate = release,
@@ -1165,7 +1165,7 @@ class AppViewModel @JvmOverloads constructor(
     /** **Later**: this exact release is never announced again. */
     fun dismissAppUpdate() {
         val release = ui.appUpdate
-        if (release != null) prefs.dismissedAppUpdate = release.tag
+        if (release != null) prefs.dismissedAppUpdates = prefs.dismissedAppUpdates + release.tag
         ui = ui.copy(appUpdateSheet = false)
     }
 

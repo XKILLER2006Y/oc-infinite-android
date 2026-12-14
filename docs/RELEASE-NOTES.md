@@ -1,3 +1,14 @@
+# OC Infinite 1.9.14 - Later remembers every release, not just the last one
+
+**Later** stored one tag. Dismiss 1.9.13, then dismiss 1.9.14, and the first was
+forgotten - a release that was re-listed or republished after that would have
+been announced again to someone who had already said no.
+
+The dismissed releases are a set now, stored one per line, and the 1.9.8 field is
+still read once so an upgrade keeps what was already dismissed.
+
+---
+
 # OC Infinite 1.9.13 - a cut-off update download resumes instead of starting over
 
 The APK is 98 MB and the phone measured ten minutes for one transfer on a slow

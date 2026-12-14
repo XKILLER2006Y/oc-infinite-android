@@ -109,6 +109,20 @@ class AppUpdaterTest {
     }
 
     @Test
+    fun `dismissed releases are a set, not one tag`() {
+        assertEquals(setOf("app-v1.9.13"), AppUpdater.dismissedOf("app-v1.9.13"))
+        assertEquals(
+            setOf("app-v1.9.13", "app-v1.9.14"),
+            AppUpdater.dismissedOf("app-v1.9.13\napp-v1.9.14"),
+        )
+        assertTrue(AppUpdater.dismissedOf("").isEmpty())
+        assertTrue(AppUpdater.dismissedOf("  \n\n ").isEmpty())
+        // Dismissing the second must not forget the first.
+        val both = AppUpdater.dismissedOf("app-v1.9.13") + "app-v1.9.14"
+        assertTrue("the first dismissal was forgotten", "app-v1.9.13" in both)
+    }
+
+    @Test
     fun `the channel is asked again only after the interval`() {
         val now = 10_000_000_000L
         val minute = 60 * 1000L

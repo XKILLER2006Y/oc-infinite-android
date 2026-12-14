@@ -277,6 +277,16 @@ object AppUpdater {
     }
 
     /**
+     * The release tags the person tapped **Later** on, one per line.
+     *
+     * 1.9.8 kept a single tag, which is wrong the moment two releases are
+     * dismissed: the second overwrote the first, so a republished or re-listed
+     * first release would have been announced again. A set cannot forget.
+     */
+    fun dismissedOf(stored: String): Set<String> =
+        stored.split('\n').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+
+    /**
      * Whether the channel is worth asking again. On start there is nothing to
      * throttle; after that the app asks when the person comes back, at most once
      * per interval, and a clock that jumped backwards counts as "ask".

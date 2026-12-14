@@ -216,14 +216,22 @@ class Prefs(context: Context) {
         }
 
     /**
-     * The app release the person tapped **Later** on. A dismissed version is
+     * The app releases the person tapped **Later** on. A dismissed version is
      * never announced again; the next release is. Same rule ZappCode documents,
      * and it is the right one: an update prompt that keeps coming back is a nag.
+     *
+     * A set, not one tag: dismissing two releases used to overwrite the first.
+     * The 1.9.8 field is still read so an upgrade keeps what was dismissed.
      */
-    var dismissedAppUpdate: String
-        get() = sp.getString("dismissedAppUpdate", "") ?: ""
+    var dismissedAppUpdates: Set<String>
+        get() {
+            val stored = sp.getString("dismissedAppUpdates", null)
+            if (stored != null) return AppUpdater.dismissedOf(stored)
+            val older = sp.getString("dismissedAppUpdate", "") ?: ""
+            return if (older.isBlank()) emptySet() else setOf(older)
+        }
         set(value) {
-            sp.edit().putString("dismissedAppUpdate", value).apply()
+            sp.edit().putString("dismissedAppUpdates", value.joinToString("\n")).apply()
         }
 
     /**
