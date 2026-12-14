@@ -104,6 +104,38 @@ fn connected_line(mode: &str, ip: &str) -> String {
     }
 }
 
+/// Housekeeping the engine starts on its own, never a person.
+///
+/// A tap is not refused by the engine's own housekeeping. ZappCode's notes on
+/// its guard name the same rule ("Your own taps are never gated. Only the
+/// automatic resend waits."), and it is right: a phone that says "another
+/// action is still running" to a deliberate tap is a phone that argues with its
+/// owner. An automatic holder is preempted; another user action still wins,
+/// because two taps racing is the person racing themselves.
+const AUTOMATIC_HOLDERS: [&str; 5] = [
+    "proxy watchdog",
+    "limit swap",
+    "auto-rotate",
+    "auto at startup",
+    "startup WARP connect",
+];
+
+fn automatic_holder(holder: &str) -> bool {
+    AUTOMATIC_HOLDERS.iter().any(|name| holder.starts_with(name))
+}
+
+fn take_lock(by: &str) -> Option<f64> {
+    if let Some(epoch) = lock(Some(by.to_string()), None).ok().and_then(|v| v.as_f64()) {
+        return Some(epoch);
+    }
+    let holder = lock_holder(None).unwrap_or(json!(""));
+    if !automatic_holder(holder.as_str().unwrap_or("")) {
+        return None;
+    }
+    let _ = force_unlock(None);
+    lock(Some(by.to_string()), None).ok().and_then(|v| v.as_f64())
+}
+
 /// The doctor's probe is a route change only when a route was in use. A direct
 /// connection answers that probe too, and recording it wrote "NONE ok" rows into
 /// the history of a phone that had just lost its tunnel.
@@ -537,8 +569,7 @@ fn dispatch(mut req: tiny_http::Request, ctx: &Ctx) {
                 };
             }
             let by = format!("switching to {mode}");
-            let epoch = lock(Some(by.clone()), None).unwrap_or(Value::Null);
-            let Some(epoch) = epoch.as_f64() else {
+            let Some(epoch) = take_lock(&by) else {
                 return send(req, 200, blocked(&format!("another action is still running: {}", lock_holder(None).unwrap_or(json!("an action")))));
             };
             let budget = action_budget("rotateForever");
@@ -612,8 +643,7 @@ fn dispatch(mut req: tiny_http::Request, ctx: &Ctx) {
             }
         }
         ("POST", "/new-ip") => {
-            let epoch = lock(Some("getting a new IP".into()), None).unwrap_or(Value::Null);
-            let Some(epoch) = epoch.as_f64() else {
+            let Some(epoch) = take_lock("getting a new IP") else {
                 return send(req, 200, blocked("another action is still running"));
             };
             let budget = action_budget("rotateForever");
@@ -722,10 +752,7 @@ fn dispatch(mut req: tiny_http::Request, ctx: &Ctx) {
             }
             // The repair runs one action at a time, like every other network
             // action, and the answer names what holds the lock.
-            let Some(epoch) = lock(Some("fixing the connection".into()), None)
-                .ok()
-                .and_then(|v| v.as_f64())
-            else {
+            let Some(epoch) = take_lock("fixing the connection") else {
                 let holder = lock_holder(None).unwrap_or(json!("an action"));
                 return send(req, 200, blocked(&format!("another action is still running: {holder}")));
             };
@@ -1451,6 +1478,39 @@ mod tests {
         assert!(fix_is_a_route_change("WARP"));
         assert!(fix_is_a_route_change("AUTO"));
         assert!(fix_is_a_route_change("URNETWORK"));
+    }
+
+    #[test]
+    fn an_automatic_holder_is_named_by_the_engine_itself() {
+        assert!(automatic_holder("auto-rotate (12s)"));
+        assert!(automatic_holder("limit swap"));
+        assert!(automatic_holder("proxy watchdog (3s)"));
+        assert!(automatic_holder("auto at startup"));
+        assert!(automatic_holder("startup WARP connect (41s)"));
+        assert!(!automatic_holder("switching to WARP (2s)"), "a person's switch was called housekeeping");
+        assert!(!automatic_holder("getting a new IP (5s)"), "a person's new address was called housekeeping");
+        assert!(!automatic_holder(""));
+    }
+
+    #[test]
+    fn a_tap_preempts_the_engines_own_housekeeping() {
+        let _ = force_unlock(None);
+        // The free-limit watcher is mid-swap...
+        assert!(
+            lock(Some("limit swap".into()), None).ok().and_then(|v| v.as_f64()).is_some(),
+            "the lock was not free to start with"
+        );
+        // ...and a tap still goes through.
+        let epoch = take_lock("switching to WARP");
+        assert!(epoch.is_some(), "the tap was refused by the engine's own housekeeping");
+        let holder = lock_holder(None).unwrap_or(json!(""));
+        assert!(
+            holder.as_str().unwrap_or("").starts_with("switching to WARP"),
+            "the tap did not take the lock: {holder}"
+        );
+        // Two taps still race each other, and the second one waits.
+        assert!(take_lock("switching to NONE").is_none(), "a second tap took the lock from the first");
+        let _ = force_unlock(None);
     }
 
     #[test]
