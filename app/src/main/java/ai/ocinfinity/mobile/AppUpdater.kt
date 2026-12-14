@@ -248,7 +248,12 @@ object AppUpdater {
         val versions = tags
             .map { it.removePrefix("app-v").trim() }
             .filter { it.isNotEmpty() }
-            .sortedBy { EngineUpdater.version(it) ?: emptyList() }
+            // Zero-padded so string order is version order: 1.9.2 before 1.9.10,
+            // which a plain sort gets backwards and a List<Int> comparator cannot
+            // express through sortedBy.
+            .sortedBy { version ->
+                (EngineUpdater.version(version) ?: emptyList()).joinToString(".") { "%04d".format(it) }
+            }
         return versions.joinToString(", ")
     }
 
