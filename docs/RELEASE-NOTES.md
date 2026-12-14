@@ -9,9 +9,8 @@ grace so a file is never deleted under Android's installer while an already
 verified install is being completed. Nothing outside that pattern is touched.
 `prunable` is pure and tested; `prune` does the deleting and returns a count.
 
-Verified on the phone: 1.9.10 updated to 1.9.11 through its own channel, and the
-installer opened directly - no chooser - because 1.9.10 was the build that
-started addressing the package installer by name.
+This release also carries 1.9.10's installer fix on the sending side, so the next
+update is the one that skips the chooser.
 
 ---
 
