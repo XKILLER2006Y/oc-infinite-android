@@ -108,6 +108,24 @@ class AppUpdaterTest {
     }
 
     @Test
+    fun `a resumed download starts where it stopped`() {
+        assertEquals(0L, AppUpdater.resumeFrom(0, 98_000_000))
+        assertEquals(34_000_000L, AppUpdater.resumeFrom(34_000_000, 98_000_000))
+        assertEquals(0L, AppUpdater.resumeFrom(98_000_000, 98_000_000), "a complete part was resumed")
+        assertEquals(0L, AppUpdater.resumeFrom(120_000_000, 98_000_000), "a part longer than the file was resumed")
+        assertEquals(1000L, AppUpdater.resumeFrom(1000, 0), "an unknown total stopped a resume")
+        assertEquals(0L, AppUpdater.resumeFrom(-5, 98_000_000))
+    }
+
+    @Test
+    fun `a partial download carries the version it belongs to`() {
+        assertEquals(listOf(1, 9, 13), AppUpdater.versionOf("update-1.9.13.apk.part"))
+        assertEquals(listOf(1, 9, 13), AppUpdater.versionOf("update-1.9.13.apk"))
+        assertNull(AppUpdater.versionOf("update-1.9.13.txt.part"))
+        assertNull(AppUpdater.versionOf("notes-1.9.13.apk"))
+    }
+
+    @Test
     fun `an apk older than the install can never be installed again`() {
         val now = 10_000_000_000L
         val hour = 60 * 60 * 1000L
@@ -118,6 +136,8 @@ class AppUpdaterTest {
             // rule got wrong - two updates inside an hour left 282 MB on the phone.
             "update-1.9.9.apk" to now - 52 * 60 * 1000L,
             "update-1.9.10.apk" to now - 26 * 60 * 1000L,
+            // A partial for a version that can never be installed is garbage too.
+            "update-1.9.9.apk.part" to now - 30 * 60 * 1000L,
             // The one the installer may still be reading.
             "update-1.9.11.apk" to now - 5 * 60 * 1000L,
             // An update in flight is never touched.
@@ -127,7 +147,7 @@ class AppUpdaterTest {
             "open-1.9.9.apk" to now - 90 * 60 * 1000L,
         )
         assertEquals(
-            listOf("update-1.9.9.apk", "update-1.9.10.apk"),
+            listOf("update-1.9.9.apk", "update-1.9.10.apk", "update-1.9.9.apk.part"),
             AppUpdater.prunable(cached, installed, now),
         )
         // The installed version's own APK goes once it is past the grace.

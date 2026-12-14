@@ -10,6 +10,7 @@ import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
@@ -145,9 +146,10 @@ object AppUpdater {
 
     /** `update-1.9.11.apk` to `[1, 9, 11]`; null when the name is not ours. */
     fun versionOf(name: String): List<Int>? {
-        if (!name.startsWith("update-") || !name.endsWith(".apk")) return null
-        val version = EngineUpdater.version(name.removeSuffix(".apk").removePrefix("update-"))
-        return version
+        // A partial download carries the same version, so it ages out with it.
+        val whole = name.removeSuffix(".part")
+        if (!whole.startsWith("update-") || !whole.endsWith(".apk")) return null
+        return EngineUpdater.version(whole.removeSuffix(".apk").removePrefix("update-"))
     }
 
     /** Deletes what [prunable] names. Returns the count, for the log. */
@@ -215,19 +217,32 @@ object AppUpdater {
             return Result.failure(IOException("The release published no SHA-256, so this download cannot be verified."))
         }
         val target = File(context.cacheDir, "update-${release.versionName}.apk")
+        val part = File(context.cacheDir, "update-${release.versionName}.apk.part")
+        target.delete()
+        if (part.exists() && release.size > 0 && part.length() > release.size) part.delete()
+        val start = resumeFrom(part.length(), release.size)
+        if (start == 0L && part.exists()) part.delete()
         return try {
-            target.delete()
-            val request = Request.Builder()
+            val builder = Request.Builder()
                 .url(release.url)
                 .header("User-Agent", USER_AGENT)
-                .build()
-            client.newCall(request).execute().use { response ->
+            if (start > 0) builder.header("Range", "bytes=$start-")
+            client.newCall(builder.build()).execute().use { response ->
                 if (!response.isSuccessful) throw IOException("Download failed: HTTP ${response.code}")
+                // 206 means the server honoured the range; anything else means it
+                // sent the whole file, so the part has to start over.
+                val appending = start > 0 && response.code == 206
+                if (start > 0 && !appending) part.delete()
+                val from = if (appending) start else 0L
                 val body = response.body ?: throw IOException("The download had no body")
-                val total = if (release.size > 0) release.size else body.contentLength()
-                var written = 0L
+                val total = if (release.size > 0) {
+                    release.size
+                } else {
+                    from + body.contentLength().coerceAtLeast(0L)
+                }
+                var written = from
                 body.byteStream().use { input ->
-                    target.outputStream().use { output ->
+                    FileOutputStream(part, appending).use { output ->
                         val buffer = ByteArray(64 * 1024)
                         while (true) {
                             val read = input.read(buffer)
@@ -239,20 +254,36 @@ object AppUpdater {
                     }
                 }
             }
-            if (release.size > 0 && target.length() != release.size) {
-                target.delete()
-                throw IOException("Download was cut short: ${target.length()} of ${release.size} bytes")
+            if (release.size > 0 && part.length() != release.size) {
+                // Kept on purpose: the next attempt resumes from here instead of
+                // restarting a 98 MB transfer.
+                throw IOException("Download was cut short: ${part.length()} of ${release.size} bytes")
             }
-            val actual = digestOf(target)
+            val actual = digestOf(part)
             if (actual != release.sha256) {
-                target.delete()
+                // Resuming on top of these bytes would only stay wrong.
+                part.delete()
                 throw IOException("The download did not match the published SHA-256, so it was discarded.")
+            }
+            if (!part.renameTo(target)) {
+                part.copyTo(target, overwrite = true)
+                part.delete()
             }
             Result.success(target)
         } catch (e: Exception) {
-            target.delete()
+            // The part survives a failure; only a digest mismatch deletes it.
             Result.failure(e)
         }
+    }
+
+    /**
+     * Where a resumed download starts. Zero means start over: nothing is there,
+     * the part is already as long as the file, or the length makes no sense.
+     */
+    fun resumeFrom(partial: Long, total: Long): Long = when {
+        partial <= 0 -> 0
+        total > 0 && partial >= total -> 0
+        else -> partial
     }
 
     fun canInstall(context: Context): Boolean =

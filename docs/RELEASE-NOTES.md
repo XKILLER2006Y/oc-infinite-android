@@ -1,3 +1,22 @@
+# OC Infinite 1.9.13 - a cut-off update download resumes instead of starting over
+
+The APK is 98 MB and the phone measured ten minutes for one transfer on a slow
+relay. Until now the bytes went straight to the final file, so killing the app
+mid-download - or losing the relay for a second - lost all of it.
+
+The transfer now lands in `update-<version>.apk.part` and a retry asks the server
+to continue with `Range: bytes=<n>-`. A `206` appends; a `200` means the server
+ignored the range and the part starts over. The digest is still checked over the
+assembled whole before the file is renamed and handed to the installer, so a
+resumed download has exactly the same guarantee as a fresh one.
+
+A part survives a cut-off - that is the case worth resuming - and is deleted when
+the bytes are provably wrong, because resuming on top of those would only stay
+wrong. Parts age out with their version: 1.9.12's rule treats
+`update-1.9.9.apk.part` as garbage the moment 1.9.10 is installed.
+
+---
+
 # OC Infinite 1.9.12 - the pruner knows which APKs can never be installed again
 
 1.9.11 pruned by age: anything older than an hour. On the phone that deleted
