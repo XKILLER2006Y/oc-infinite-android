@@ -47,6 +47,11 @@ fun AppUpdateSheet(vm: AppViewModel) {
 
         InfoRow("Installed", installed.ifBlank { "unknown" }, mono = true)
         InfoRow("Channel", "app-v* releases", mono = true)
+        if (ui.appDismissed.isNotEmpty()) {
+            // A dismissal is a one-way door in the code, so the door has to be
+            // visible and openable from here.
+            InfoRow("Silenced", AppUpdater.silencedLine(ui.appDismissed), mono = true)
+        }
         ui.appUpdateStatus?.let { InfoRow("Status", it) }
 
         if (release == null) {
@@ -164,6 +169,12 @@ fun AppUpdateSheet(vm: AppViewModel) {
                 Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("Check again")
+            }
+            if (ui.appDismissed.isNotEmpty() && !ui.appUpdateBusy) {
+                OutlinedButton(
+                    onClick = { vm.clearDismissedAppUpdates() },
+                    shape = RoundedCornerShape(14.dp),
+                ) { Text("Announce them again") }
             }
         }
 

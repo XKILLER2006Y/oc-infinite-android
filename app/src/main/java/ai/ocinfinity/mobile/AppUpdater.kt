@@ -240,6 +240,19 @@ object AppUpdater {
     fun newerThan(apkCode: Long, installedCode: Long): Boolean = apkCode > installedCode
 
     /**
+     * The dismissed releases as one line, oldest first: `1.9.13, 1.9.15`. The
+     * sheet names what was silenced, because a dismissal with no way back is a
+     * one-way door and the person should see which doors are shut.
+     */
+    fun silencedLine(tags: Set<String>): String {
+        val versions = tags
+            .map { it.removePrefix("app-v").trim() }
+            .filter { it.isNotEmpty() }
+            .sortedBy { EngineUpdater.version(it) ?: emptyList() }
+        return versions.joinToString(", ")
+    }
+
+    /**
      * Downloads the APK and checks it against the published SHA-256. Returns the
      * file in the app's cache, ready for [install]. A cut-off or swapped download
      * never leaves this function as a success.

@@ -1,3 +1,16 @@
+# OC Infinite 1.9.17 - the releases silenced with Later are visible, and can be un-silenced
+
+**Later** is a one-way door in the code: a dismissed tag is never announced
+again, and the only way back was the Update row in the runtime panel. Nothing on
+the sheet said which releases had been silenced.
+
+The sheet now carries a **Silenced** row naming them, oldest first - `1.9.13,
+1.9.15` - and an **Announce them again** button that forgets every dismissal and
+asks the channel once more. A dismissal the person cannot see or undo is a nag
+with a muzzle on it.
+
+---
+
 # OC Infinite 1.9.16 - the APK has to be the version that was announced
 
 The channel checked two things before the installer saw a file: the download

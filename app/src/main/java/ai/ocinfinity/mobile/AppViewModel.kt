@@ -89,6 +89,7 @@ data class UiState(
     val appUpdateTotal: Long = 0,
     val appUpdateRate: Long = 0,
     val appUpdatePart: Boolean = false,
+    val appDismissed: Set<String> = emptySet(),
     val appUpdateSheet: Boolean = false,
     val infinite: InfiniteState = InfiniteState(),
     val infiniteBusy: Boolean = false,
@@ -1144,6 +1145,7 @@ class AppViewModel @JvmOverloads constructor(
             ui = ui.copy(
                 appUpdateBusy = false,
                 appUpdate = release,
+                appDismissed = dismissed,
                 // A stopped transfer leaves its bytes behind; the button says
                 // "Continue download" instead of looking like a fresh start.
                 appUpdatePart = release != null && AppUpdater.hasPart(app, release.versionName),
@@ -1175,6 +1177,13 @@ class AppViewModel @JvmOverloads constructor(
         val release = ui.appUpdate
         if (release != null) prefs.dismissedAppUpdates = prefs.dismissedAppUpdates + release.tag
         ui = ui.copy(appUpdateSheet = false)
+    }
+
+    /** Forgets every dismissal, so the next check may announce again. */
+    fun clearDismissedAppUpdates() {
+        prefs.dismissedAppUpdates = emptySet()
+        ui = ui.copy(appDismissed = emptySet())
+        checkAppUpdate(manual = true)
     }
 
     /** Asks the channel again, but never more often than the interval allows. */

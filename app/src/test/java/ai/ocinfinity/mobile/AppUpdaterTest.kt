@@ -134,6 +134,13 @@ class AppUpdaterTest {
     }
 
     @Test
+    fun `silenced releases are named oldest first`() {
+        assertEquals("1.9.13, 1.9.15", AppUpdater.silencedLine(setOf("app-v1.9.15", "app-v1.9.13")))
+        assertEquals("1.9.2, 1.9.10", AppUpdater.silencedLine(setOf("app-v1.9.10", "app-v1.9.2")))
+        assertEquals("", AppUpdater.silencedLine(emptySet()))
+    }
+
+    @Test
     fun `only an apk newer than the install is an update`() {
         assertTrue("a higher versionCode was refused", AppUpdater.newerThan(30, 29))
         assertFalse("the same versionCode was accepted", AppUpdater.newerThan(29, 29))
