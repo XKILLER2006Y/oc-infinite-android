@@ -1,3 +1,21 @@
+# OC Infinite 1.9.20 - a silent transfer is stopped and named, not left at 0%
+
+The phone sat on `0% - 0 B of 93.7 MB` for two minutes on a resumed transfer that
+had simply gone quiet. Nothing on screen said the transfer was dead, the buttons
+stayed disabled, and the only timeout was the socket's - set to two minutes,
+which is exactly how long it looked frozen.
+
+- the update client's read timeout is 30 s instead of 120 s
+- the download runs a stall watchdog beside it: 30 s with no chunk and the
+  transfer is cancelled with `No data for 30 s, so the transfer was stopped.
+  2.6 MB is kept - Continue download resumes.`
+
+The bytes are kept because a stalled transfer is not a wrong one, and the part
+file is exactly what the resume needs. `stalled(lastChunkAt, now)` is pure and
+tested.
+
+---
+
 # OC Infinite 1.9.19 - no rate from a burst, and a stop is ordered by when it was asked for
 
 The 1.9.18 fix made the rate count only this attempt's bytes, and the phone

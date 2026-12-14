@@ -134,6 +134,14 @@ class AppUpdaterTest {
     }
 
     @Test
+    fun `a transfer that goes quiet is stalled, not busy`() {
+        val now = 10_000_000L
+        assertFalse("a fresh transfer was called stalled", AppUpdater.stalled(now - 5_000, now))
+        assertTrue("30 s of silence was not stalled", AppUpdater.stalled(now - 30_000, now))
+        assertFalse("a transfer that never started was called stalled", AppUpdater.stalled(0, now))
+    }
+
+    @Test
     fun `the rate counts only the bytes this attempt moved`() {
         // A resumed transfer starts at 14 MB; 2 MB moved in 4 s is 500 KB/s, not
         // 4 MB/s with the prefix counted in.

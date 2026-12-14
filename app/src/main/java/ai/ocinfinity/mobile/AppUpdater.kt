@@ -57,7 +57,10 @@ object AppUpdater {
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS)
-            .readTimeout(120, TimeUnit.SECONDS)
+            // A 98 MB transfer that goes quiet is dead, not busy: the phone sat
+            // at `0% - 0 B of 93.7 MB` for two minutes with nothing on screen
+            // saying so, because the old read timeout was the same two minutes.
+            .readTimeout(30, TimeUnit.SECONDS)
             .callTimeout(30, TimeUnit.MINUTES)
             .followRedirects(true)
             .build()
@@ -384,6 +387,14 @@ object AppUpdater {
         if (moved <= 0 || elapsedMillis <= 0 || elapsedMillis < minimumMillis) return 0
         return moved * 1000 / elapsedMillis
     }
+
+    /**
+     * True when a transfer has produced nothing for [silentMillis]. The phone sat
+     * at `0% - 0 B of 93.7 MB` for two minutes with no explanation, because the
+     * only timeout was the socket's.
+     */
+    fun stalled(lastChunkAt: Long, now: Long, silentMillis: Long = 30_000L): Boolean =
+        lastChunkAt > 0L && now - lastChunkAt >= silentMillis
 
     /** `34.2 MB`, `812 KB`, `1.4 GB` - a size the way a person reads it. */
     fun size(bytes: Long): String = when {

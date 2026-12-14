@@ -1220,9 +1220,31 @@ class AppViewModel @JvmOverloads constructor(
             // the line lie about the connection.
             val startedAt = longArrayOf(0L)
             val baseline = longArrayOf(-1L)
+            // When a chunk last arrived: a transfer that goes quiet is reported,
+            // not left spinning at 0%.
+            val lastChunkAt = longArrayOf(0L)
+            val stall = launch {
+                while (isActive) {
+                    delay(5_000L)
+                    if (AppUpdater.stalled(lastChunkAt[0], System.currentTimeMillis())) {
+                        appDownloadJob = null
+                        if (isActive) {
+                            ui = ui.copy(
+                                appUpdateBusy = false,
+                                appUpdateRate = 0,
+                                appUpdateStatus = "No data for 30 s, so the transfer was stopped. " +
+                                    "${AppUpdater.size(ui.appUpdateBytes)} is kept - Continue download resumes.",
+                            )
+                        }
+                        cancel()
+                        break
+                    }
+                }
+            }
             val result = withContext(Dispatchers.IO) {
                 val self = coroutineContext
                 AppUpdater.download(app, release, onProgress = { written, total ->
+                    lastChunkAt[0] = System.currentTimeMillis()
                     if (startedAt[0] == 0L) {
                         startedAt[0] = System.currentTimeMillis()
                         baseline[0] = written
@@ -1249,6 +1271,7 @@ class AppViewModel @JvmOverloads constructor(
                     }
                 }, isActive = { self.isActive })
             }
+            stall.cancel()
             result.fold(
                 onSuccess = { apk ->
                     // The digest proved the bytes; this proves the bytes are the
