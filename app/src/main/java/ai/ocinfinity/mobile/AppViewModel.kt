@@ -147,6 +147,7 @@ class AppViewModel @JvmOverloads constructor(
     private var credentialRepairTried = false
     private var autoStartSuppressed = false
     private var lastHealAt = 0L
+    private var lastAppCheckAt = 0L
     private var pollTick = 0
 
     var ui by mutableStateOf(initialState())
@@ -1118,6 +1119,7 @@ class AppViewModel @JvmOverloads constructor(
      */
     fun checkAppUpdate(manual: Boolean = false) {
         if (ui.appUpdateBusy) return
+        lastAppCheckAt = System.currentTimeMillis()
         if (manual) ui = ui.copy(appUpdateBusy = true, appUpdateStatus = null)
         val app = getApplication<Application>()
         val installed = ui.appVersionName
@@ -1165,6 +1167,12 @@ class AppViewModel @JvmOverloads constructor(
         val release = ui.appUpdate
         if (release != null) prefs.dismissedAppUpdate = release.tag
         ui = ui.copy(appUpdateSheet = false)
+    }
+
+    /** Asks the channel again, but never more often than the interval allows. */
+    fun maybeRecheckAppUpdate(now: Long = System.currentTimeMillis()) {
+        if (!AppUpdater.shouldRecheck(lastAppCheckAt, now)) return
+        checkAppUpdate()
     }
 
     fun downloadAppUpdate() {
@@ -1896,6 +1904,10 @@ class AppViewModel @JvmOverloads constructor(
         AppForeground.enter(ui.session?.id)
         probeEngine(autoStart = true)
         probeStorage()
+        // The channel is asked on start. An app left open for hours would never
+        // see a release that landed meanwhile, so coming back asks again - at
+        // most once per interval, and a dismissed release still stays quiet.
+        maybeRecheckAppUpdate()
         if (ui.config == null) return
         if (!ui.streamConnected) startStream()
         startPolling()

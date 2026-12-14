@@ -277,6 +277,14 @@ object AppUpdater {
     }
 
     /**
+     * Whether the channel is worth asking again. On start there is nothing to
+     * throttle; after that the app asks when the person comes back, at most once
+     * per interval, and a clock that jumped backwards counts as "ask".
+     */
+    fun shouldRecheck(last: Long, now: Long, intervalMillis: Long = 15 * 60 * 1000L): Boolean =
+        last <= 0L || now - last >= intervalMillis || now < last
+
+    /**
      * Where a resumed download starts. Zero means start over: nothing is there,
      * the part is already as long as the file, or the length makes no sense.
      */

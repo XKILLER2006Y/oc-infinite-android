@@ -15,6 +15,13 @@ the bytes are provably wrong, because resuming on top of those would only stay
 wrong. Parts age out with their version: 1.9.12's rule treats
 `update-1.9.9.apk.part` as garbage the moment 1.9.10 is installed.
 
+## And the channel is asked again when you come back
+
+The channel was asked once, on start. A phone left on a session for hours never
+saw a release that landed meanwhile. Coming back to the app now asks again, at
+most once every fifteen minutes, and a release dismissed with **Later** stays
+quiet - the throttle is a throttle, not a nag.
+
 ---
 
 # OC Infinite 1.9.12 - the pruner knows which APKs can never be installed again

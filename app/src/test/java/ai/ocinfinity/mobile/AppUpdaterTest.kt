@@ -1,6 +1,7 @@
 package ai.ocinfinity.mobile
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -108,12 +109,23 @@ class AppUpdaterTest {
     }
 
     @Test
+    fun `the channel is asked again only after the interval`() {
+        val now = 10_000_000_000L
+        val minute = 60 * 1000L
+        assertTrue("a first ask was throttled", AppUpdater.shouldRecheck(0, now))
+        assertFalse("an ask inside the interval happened", AppUpdater.shouldRecheck(now - 5 * minute, now))
+        assertTrue("an ask past the interval was skipped", AppUpdater.shouldRecheck(now - 16 * minute, now))
+        // A clock that jumped backwards must not silence the channel forever.
+        assertTrue(AppUpdater.shouldRecheck(now + 60 * minute, now))
+    }
+
+    @Test
     fun `a resumed download starts where it stopped`() {
         assertEquals(0L, AppUpdater.resumeFrom(0, 98_000_000))
         assertEquals(34_000_000L, AppUpdater.resumeFrom(34_000_000, 98_000_000))
-        assertEquals(0L, AppUpdater.resumeFrom(98_000_000, 98_000_000), "a complete part was resumed")
-        assertEquals(0L, AppUpdater.resumeFrom(120_000_000, 98_000_000), "a part longer than the file was resumed")
-        assertEquals(1000L, AppUpdater.resumeFrom(1000, 0), "an unknown total stopped a resume")
+        assertEquals("a complete part was resumed", 0L, AppUpdater.resumeFrom(98_000_000, 98_000_000))
+        assertEquals("a part longer than the file was resumed", 0L, AppUpdater.resumeFrom(120_000_000, 98_000_000))
+        assertEquals("an unknown total stopped a resume", 1000L, AppUpdater.resumeFrom(1000, 0))
         assertEquals(0L, AppUpdater.resumeFrom(-5, 98_000_000))
     }
 
