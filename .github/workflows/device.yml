@@ -78,21 +78,17 @@ jobs:
             gradle :app:connectedDebugAndroidTest --no-daemon
             tests=$?
             set -e
-            # Evidence is best-effort and never decides the job: a capture that
-            # fails twice is recorded as missing and the test status still speaks.
-            # run 49260274894 spent a green 30/30 run on `adb logcat -d` exiting
-            # 255, which says nothing about the build under test.
-            grab() {
-              local out=$1; shift
-              for attempt in 1 2; do
-                if "$@" > "$out" 2>&1; then return 0; fi
-                sleep 2
-              done
-              echo "capture failed: $*" > "$out"
-              return 0
-            }
+            # Evidence is best-effort and never decides the job. Each capture is a
+            # one-liner because android-emulator-runner feeds the script to `sh -c`
+            # one line at a time: a multi-line function body was cut at its first
+            # line and the whole step died with "syntax error: end of file
+            # unexpected" (run 49262045025, on a green 30/30 test run).
+            #
+            # Shape: try, retry once, and if both fail write the reason into the
+            # file that was supposed to hold evidence. The last command in the
+            # chain always succeeds, so a broken adb cannot fail the job.
             # Gradle uninstalls the APKs after the connected test run.
-            adb install -r app/build/outputs/apk/debug/app-x86_64-debug.apk || true
+            adb install -r app/build/outputs/apk/debug/app-x86_64-debug.apk || ( sleep 3 && adb install -r app/build/outputs/apk/debug/app-x86_64-debug.apk ) || true
             adb shell pm grant ai.ocinfinity.mobile android.permission.POST_NOTIFICATIONS || true
             adb shell appops set ai.ocinfinity.mobile MANAGE_EXTERNAL_STORAGE allow || true
             adb shell settings put global hide_error_dialogs 1 || true
@@ -100,14 +96,14 @@ jobs:
             adb shell am start -n ai.ocinfinity.mobile/.MainActivity || true
             mkdir -p screenshots
             sleep 6
-            grab screenshots/connect.png adb exec-out screencap -p
+            adb exec-out screencap -p > screenshots/connect.png 2>/dev/null || ( sleep 2 && adb exec-out screencap -p > screenshots/connect.png 2>/dev/null ) || echo "capture failed: screencap" > screenshots/connect.png
             sleep 6
-            grab screenshots/connect-late.png adb exec-out screencap -p
-            grab screenshots/logcat.txt adb logcat -d
-            grab screenshots/pid.txt adb shell pidof ai.ocinfinity.mobile
+            adb exec-out screencap -p > screenshots/connect-late.png 2>/dev/null || ( sleep 2 && adb exec-out screencap -p > screenshots/connect-late.png 2>/dev/null ) || echo "capture failed: screencap" > screenshots/connect-late.png
+            adb logcat -d > screenshots/logcat.txt 2>/dev/null || ( sleep 2 && adb logcat -d > screenshots/logcat.txt 2>/dev/null ) || echo "capture failed: logcat" > screenshots/logcat.txt
+            adb shell pidof ai.ocinfinity.mobile > screenshots/pid.txt 2>&1 || echo "app was not running" > screenshots/pid.txt
             adb shell wm size >> screenshots/pid.txt 2>&1 || true
             # The engine boot test logs the real /api/info payload here.
-            grep -E "EngineBootTest|ShippedToolsTest|AgentLoopTest|opencode" screenshots/logcat.txt > screenshots/engine-boot.txt || true
+            grep -E "EngineBootTest|ShippedToolsTest|AgentLoopTest|opencode" screenshots/logcat.txt > screenshots/engine-boot.txt 2>/dev/null || true
             exit $tests
 
       - uses: actions/upload-artifact@v4
