@@ -134,6 +134,15 @@ class AppUpdaterTest {
     }
 
     @Test
+    fun `the rate counts only the bytes this attempt moved`() {
+        // A resumed transfer starts at 14 MB; 2 MB moved in 4 s is 500 KB/s, not
+        // 4 MB/s with the prefix counted in.
+        assertEquals(500_000L, AppUpdater.transferRate(16_000_000, 14_000_000, 4_000))
+        assertEquals("nothing moved yet", 0L, AppUpdater.transferRate(14_000_000, 14_000_000, 4_000))
+        assertEquals("no time passed", 0L, AppUpdater.transferRate(16_000_000, 14_000_000, 0))
+    }
+
+    @Test
     fun `silenced releases are named oldest first`() {
         assertEquals("1.9.13, 1.9.15", AppUpdater.silencedLine(setOf("app-v1.9.15", "app-v1.9.13")))
         assertEquals("1.9.2, 1.9.10", AppUpdater.silencedLine(setOf("app-v1.9.10", "app-v1.9.2")))

@@ -1214,15 +1214,21 @@ class AppViewModel @JvmOverloads constructor(
         appDownloadJob = viewModelScope.launch {
             val lastPercent = longArrayOf(-1L)
             val main = android.os.Handler(android.os.Looper.getMainLooper())
-            // The rate is measured over the whole transfer, not the last chunk:
-            // a chunk that lands after a relay switch is not the speed.
-            val started = System.currentTimeMillis()
+            // The rate covers this attempt only: on a resumed transfer the bytes
+            // already on disk were not downloaded now, and counting them makes
+            // the line lie about the connection.
+            val startedAt = longArrayOf(0L)
+            val baseline = longArrayOf(-1L)
             val result = withContext(Dispatchers.IO) {
                 val self = coroutineContext
                 AppUpdater.download(app, release, onProgress = { written, total ->
+                    if (startedAt[0] == 0L) {
+                        startedAt[0] = System.currentTimeMillis()
+                        baseline[0] = written
+                    }
                     val percent = if (total > 0) ((written * 100) / total).toInt() else -1
-                    val elapsed = (System.currentTimeMillis() - started).coerceAtLeast(1)
-                    val rate = written * 1000 / elapsed
+                    val elapsed = (System.currentTimeMillis() - startedAt[0]).coerceAtLeast(1)
+                    val rate = AppUpdater.transferRate(written, baseline[0], elapsed)
                     // The callback fires per 64 KiB, off the main thread; only
                     // publish visible changes, and only from the main thread.
                     if (percent != lastPercent[0].toInt() || percent < 0) {

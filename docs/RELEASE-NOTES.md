@@ -1,3 +1,17 @@
+# OC Infinite 1.9.18 - the rate counts only the bytes this attempt moved
+
+On the phone, a stopped-and-continued transfer read `at 777 KB/s` while the
+connection was doing about a third of that. The prefix already on disk from the
+stopped attempt was being counted as if it had just arrived, so a resumed
+download looked faster the more of it had been resumed.
+
+The measurement now starts at the first chunk of this attempt and subtracts the
+resume point: `transferRate(written, baseline, elapsed)`. The line is the one
+thing on that sheet whose whole job is to be true, so it counts bytes that moved
+now.
+
+---
+
 # OC Infinite 1.9.17 - the releases silenced with Later are visible, and can be un-silenced
 
 **Later** is a one-way door in the code: a dismissed tag is never announced

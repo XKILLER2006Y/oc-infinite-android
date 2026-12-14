@@ -363,6 +363,18 @@ object AppUpdater {
         else -> partial
     }
 
+    /**
+     * Bytes moved per second in this attempt. The resumed prefix was not
+     * downloaded now, so counting it makes a resumed transfer look faster than
+     * the connection is - which is the one thing this line exists to be honest
+     * about.
+     */
+    fun transferRate(written: Long, baseline: Long, elapsedMillis: Long): Long {
+        val moved = written - baseline
+        if (moved <= 0 || elapsedMillis <= 0) return 0
+        return moved * 1000 / elapsedMillis
+    }
+
     /** `34.2 MB`, `812 KB`, `1.4 GB` - a size the way a person reads it. */
     fun size(bytes: Long): String = when {
         bytes <= 0 -> "0 B"
