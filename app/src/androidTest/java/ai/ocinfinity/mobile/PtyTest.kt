@@ -57,7 +57,10 @@ class PtyTest {
         assumeTrue("embedded Node runtime not staged in this build", EngineRuntime.available(context))
         assumeTrue("this engine release has no PTY build", EngineRuntime.ptyPath(context) != null)
         assertTrue("engine failed to start: ${EngineRuntime.lastError}", EngineRuntime.start(context).isSuccess)
-        waitFor("/api/info")
+        // The full engine boots on a loaded CI emulator; two minutes was tight
+        // enough that emulator-36 lost the race once. The death check inside
+        // waitFor is what stops that being an opaque timeout.
+        waitFor("/api/info", 240_000)
 
         val bash = File(EngineRuntime.binDir(context), "bash")
         val probe = File(context.filesDir, "pty-probe.txt")
@@ -147,7 +150,8 @@ class PtyTest {
     }
 
     private fun waitFor(path: String, timeoutMs: Long = 120_000) {
-        val deadline = System.currentTimeMillis() + timeoutMs
+        val started = System.currentTimeMillis()
+        val deadline = started + timeoutMs
         var last = "no answer"
         while (System.currentTimeMillis() < deadline) {
             val result = runCatching { request(path) }
@@ -157,6 +161,17 @@ class PtyTest {
                 "HTTP ${response.first}: ${response.second.take(300)}"
             } else {
                 "no answer: ${result.exceptionOrNull()?.message ?: "unknown"}"
+            }
+            // A dead engine never answers. Waiting out the whole window hides the
+            // reason behind the timeout, so after a grace period the test fails
+            // the moment the process is gone and nothing is listening. A slow
+            // boot on a loaded emulator is still given the full window - the
+            // grace is what stops the spawn race from reading as a death.
+            val elapsed = System.currentTimeMillis() - started
+            if (elapsed > 15_000 && !EngineRuntime.running() && !portOpen()) {
+                throw AssertionError(
+                    "engine died before it answered $path ($last)\n${engineFacts()}\n${EngineRuntime.tail(context, 40)}",
+                )
             }
             Thread.sleep(600)
         }
