@@ -48,6 +48,10 @@ object AppUpdater {
     private val ASSETS = listOf(ASSET_ARM64, ASSET_X86_64)
     private const val USER_AGENT = "OC-Infinite-Android"
     private const val APK_MIME = "application/vnd.android.package-archive"
+    private val KNOWN_INSTALLERS = listOf(
+        "com.google.android.packageinstaller",
+        "com.android.packageinstaller",
+    )
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -203,16 +207,44 @@ object AppUpdater {
     fun canInstall(context: Context): Boolean =
         context.packageManager.canRequestPackageInstalls()
 
-    /** Opens the system installer for [apk]. Android still asks before installing. */
+    /**
+     * Opens the system installer for [apk]. Android still asks before installing.
+     *
+     * The intent names the installer instead of letting Android show a chooser.
+     * On a real phone several apps claim `ACTION_VIEW` for an APK - file
+     * managers, Termux, App Manager - and a chooser in the middle of an update is
+     * a prompt with no answer: the person has to know which of nine entries is
+     * the one that installs. The installer is the only right answer, so it is
+     * addressed directly.
+     */
     fun install(context: Context, apk: File): Result<Unit> = try {
         val uri: Uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apk)
         val intent = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, APK_MIME)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        val resolved = runCatching {
+            context.packageManager.queryIntentActivities(intent, 0)
+        }.getOrDefault(emptyList())
+        val packageName = installerPackage(resolved.map { it.activityInfo.packageName })
+        val target = resolved.firstOrNull { it.activityInfo.packageName == packageName }
+        if (target != null) {
+            intent.setClassName(target.activityInfo.packageName, target.activityInfo.name)
+        }
         context.startActivity(intent)
         Result.success(Unit)
     } catch (e: Exception) {
         Result.failure(e)
+    }
+
+    /**
+     * Which of the [candidates] is the package installer. The AOSP and Google
+     * packages are checked by exact name first; anything else that calls itself a
+     * package installer is the fallback. Null means no installer answered and the
+     * chooser is the honest result.
+     */
+    fun installerPackage(candidates: List<String>): String? {
+        KNOWN_INSTALLERS.firstOrNull { it in candidates }?.let { return it }
+        return candidates.firstOrNull { it.contains("packageinstaller", ignoreCase = true) }
     }
 
     /** The system page that lets this app install updates; the installer prompt cannot be skipped. */

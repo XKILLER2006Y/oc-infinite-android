@@ -108,6 +108,29 @@ class AppUpdaterTest {
     }
 
     @Test
+    fun `the installer is named, not chosen`() {
+        // A real phone answers ACTION_VIEW for an APK with file managers, Termux
+        // and App Manager too. The installer is the only right answer.
+        assertEquals(
+            "com.google.android.packageinstaller",
+            AppUpdater.installerPackage(
+                listOf("com.termux", "com.google.android.packageinstaller", "io.github.muntashirakon.AppManager"),
+            ),
+        )
+        assertEquals(
+            "com.android.packageinstaller",
+            AppUpdater.installerPackage(listOf("com.android.packageinstaller", "com.termux")),
+        )
+        // A vendor build that still calls itself a package installer.
+        assertEquals(
+            "com.miui.packageinstaller",
+            AppUpdater.installerPackage(listOf("com.termux", "com.miui.packageinstaller")),
+        )
+        // Nothing claims to install; the chooser is the honest result.
+        assertNull(AppUpdater.installerPackage(listOf("com.termux", "io.github.muntashirakon.AppManager")))
+    }
+
+    @Test
     fun `an older release than the install is never the answer`() {
         val json = """
             [{"tag_name":"app-v1.9.5","assets":[{"name":"app-release.apk","browser_download_url":"https://example/5","size":1}]}]

@@ -1,3 +1,23 @@
+# OC Infinite 1.9.10 - the update opens the installer, not a chooser
+
+On this phone `ACTION_VIEW` for an APK is answered by nine apps: Termux, App
+Manager, Explorer, Manifest viewer, and the package installer somewhere in the
+list. 1.9.8 handed Android the bare intent, so the middle of an update became a
+question with no answer - *Open with App Manager*, with the installer fourth
+from the bottom.
+
+The update now addresses the installer by name: `com.google.android.packageinstaller`
+or `com.android.packageinstaller` when present, any package that calls itself a
+package installer otherwise, and the chooser only when nothing claims to install.
+A `<queries>` entry makes the installer visible to the app on API 30+. The
+choice is a pure function with tests, not a guess made at runtime.
+
+**Later** is now proved rather than asserted: a dismissed release is recorded by
+tag, so it is never announced again, while the next release still is. The Update
+row in the runtime panel is the way back to a release you dismissed.
+
+---
+
 # OC Infinite 1.9.9 - the update picks the APK your phone can actually run
 
 `app-v1.9.8` introduced the app channel and hard-coded the arm64 asset. A phone

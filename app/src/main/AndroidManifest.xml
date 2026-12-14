@@ -28,6 +28,12 @@
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
+        <!-- The update hands a verified APK to the package installer by name, so
+             the installer has to be visible to us on API 30+. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="application/vnd.android.package-archive" />
+        </intent>
     </queries>
 
     <!-- The app installs its own ~200 MB runtime under filesDir and seals keys
