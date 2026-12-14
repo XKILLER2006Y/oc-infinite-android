@@ -1,11 +1,102 @@
 # Verification
 
-<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 48968513205 48968811816 48969095898 48969496405 48969824048 48970719041 48970719202 48972736585 48973065051 48974242442 48974242470 48974399068 48974398956 48975325285 48975325338 48980472940 48980472934 48988004846 48988304337 48989104294 48990814552 48990814579 48990814590 48992078637 48992090700 48992090728 48996412020 48996825147 48997255931 48997828043 48997828072 48998140220 48998140251 49091658270 49092206541 49092757118 49093694120 49093697934 49095566862 49096272382 49096805985 49097585140 49097587789 49100585943 49100941899 49101477297 49101837997 49101838121 49102520784 49102520747 49103408173 49103785463 49103785527 49103782510 49124355781 49125401035 49125400940 49126468288 49126468304 49128614268 49129831441 49130655343 49130961576 49131463416 49131463478 49133398569 49134079133 49134079271 49136893852 49136893858 49136893812 49137509486 49137509465 49140669182 49142155615 49143027332 49143490376 49143490372 49143490336 49144161864 49144161847 49147491359 49147877771 49148327056 49148326932 49148326890 49149080040 49149080102 49150228091 49150717144 49154809770 49154809832 49154809851 49226647563 49226647562 -->
+<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 48968513205 48968811816 48969095898 48969496405 48969824048 48970719041 48970719202 48972736585 48973065051 48974242442 48974242470 48974399068 48974398956 48975325285 48975325338 48980472940 48980472934 48988004846 48988304337 48989104294 48990814552 48990814579 48990814590 48992078637 48992090700 48992090728 48996412020 48996825147 48997255931 48997828043 48997828072 48998140220 48998140251 49091658270 49092206541 49092757118 49093694120 49093697934 49095566862 49096272382 49096805985 49097585140 49097587789 49100585943 49100941899 49101477297 49101837997 49101838121 49102520784 49102520747 49103408173 49103785463 49103785527 49103782510 49124355781 49125401035 49125400940 49126468288 49126468304 49128614268 49129831441 49130655343 49130961576 49131463416 49131463478 49133398569 49134079133 49134079271 49136893852 49136893858 49136893812 49137509486 49137509465 49140669182 49142155615 49143027332 49143490376 49143490372 49143490336 49144161864 49144161847 49147491359 49147877771 49148327056 49148326932 49148326890 49149080040 49149080102 49150228091 49150717144 49154809770 49154809832 49154809851 49226647563 49226647562 49231322862 49231897614 49232524512 49232524550 49234246118 49234793654 49234793741 49236995604 49237486173 49237486179 49238149060 49238149081 49241193925 49241193961 49241825276 49244258193 49244417533 49244417557 49245048090 49245048109 49247235167 49247235193 49248277275 49248277377 49248277424 49249537087 49249537196 -->
 
 Every claim on this page names a run. `.github/scripts/check-evidence.sh` reads
 the marker above and asks GitHub for each run's conclusion, so a note cannot cite
 a run that failed or never happened. Historical failures stay in prose, where
 they belong: a red run and the fix it forced are part of the record.
+
+## 1.9.12 - 1.9.8, the app channel
+
+All five releases came out of analysing ZappCode (`urzappy/ZappCode`, a
+closed-source Android client for an OpenCode server). Its repository holds
+`README.md` and nothing else - no source, no license - so nothing was copied.
+The behaviour was read from its documentation and rebuilt against this project's
+own releases: ask the channel once per start, hash the download before the
+installer sees it, install over the previous version, never gate the person's own
+tap, and say what changed before fetching anything.
+
+### The channel
+
+| Claim | Evidence |
+|---|---|
+| The channel is asked once per start, silently | cold start with `app-v1.9.9` published and 1.9.8 installed: the sheet appeared at 3 s with no tap |
+| It offers the newer release, not the installed one | `Installed v1.9.8 (22)` / `Status 1.9.9 is available` / `New version v1.9.9` |
+| Versions compare as numbers, not strings | from 1.9.9 the channel offered **1.9.10**; a string compare would have kept 1.9.9 |
+| Size and date are the release's own | `Download 93.7 MB` = 98,278,700 B; `Published 2026-12-14` |
+| The digest on screen is the published digest | sheet `3c9cc1d1b7f45609…`; release `sha256:3c9cc1d1b7f4560903323e26c0781369bcb736bad45343e2656de5d1b9bcd9c8` |
+| The installed version cannot drift from the build | `App v1.9.9 (23)` in the runtime panel, read from `PackageManager` after an in-place update |
+| Nothing downloads or installs without a tap | the download is a tap; the install is Android's own prompt |
+| The install prompt is the only gate, and the app says so | with the app's install permission off the sheet read `Allow installs from this app, then tap Download again.` and opened `Settings > Install unknown apps > OC Infinite`; `appops get … REQUEST_INSTALL_PACKAGES` then read `allow` |
+| The update replaces the APK in place | 1.9.8 -> 1.9.9 -> 1.9.10 -> 1.9.11 by this path, session list and server config intact after each |
+| Up to date is not offered back | on 1.9.9 after the update: `Installed v1.9.9 (23)` / `Status Up to date - 1.9.9`, no sheet |
+| **Later** silences exactly that release | on 1.9.9 with 1.9.10 available, **Later** closed the sheet; force-stop and relaunch did not announce it again; the Update row in the runtime panel is the deliberate way back |
+
+### The APK matches the device
+
+1.9.8 hard-coded `app-release.apk`, the arm64 build. On an x86_64 device that
+digest verifies and the package manager then refuses the file. The release
+publishes one APK per ABI and 1.9.9 picks by `SUPPORTED_ABIS`, taking that
+asset's url, size and digest. A release that carries only the other ABI still
+offers it: a present-but-other APK fails cleanly, a silently missing update does
+not. The phone reads `Build arm64-v8a`, which is the asset it installed.
+
+### The installer, not a chooser
+
+On this phone `ACTION_VIEW` for an APK is answered by nine apps - Termux, App
+Manager, Explorer, Manifest viewer - with the package installer about fourth from
+the bottom. 1.9.8 sent the bare intent, so the middle of an update was `Open with
+App Manager`. 1.9.10 resolves the candidates and addresses the installer by name
+(`com.google.android.packageinstaller`, then `com.android.packageinstaller`, then
+any package that calls itself a package installer), with a `<queries>` entry so
+it stays visible on API 30+. `installerPackage` is pure and tested.
+
+Hardware: the 1.9.9 -> 1.9.10 update still showed the chooser, because the
+sender was 1.9.9. The 1.9.10 -> 1.9.11 update went straight to
+`Update this app?` with no chooser in between.
+
+### The cache stops growing
+
+Each verified APK is ~93 MiB and nothing deleted one after the install. 1.9.11
+pruned by age; the phone proved that wrong - two updates inside one hour left
+282 MB of APKs that could never be installed again, all inside the grace. 1.9.12
+prunes by version instead: an APK older than the installed one cannot be
+installed at all, because Android refuses a downgrade. Stale APKs go at the next
+start, the APK matching the install is kept for an hour in case the installer is
+still reading it, and anything newer is an update in flight and is never touched.
+
+Measured on the phone: `du -sk /data/data/ai.ocinfinity.mobile/cache` read
+289,245 KB with three update APKs, and 97,101 KB with one after the 1.9.12 start.
+
+### A tap is not refused by the engine's own housekeeping
+
+`infinite-v0.1.9`. The daemon holds one action lock, and a switch or a new
+address that arrived while the free-limit watcher, the proxy watchdog or
+auto-rotate held it was answered with *another action is still running* - the
+phone arguing with its owner about its own housekeeping.
+
+`/mode`, `/new-ip` and `/fix` now take the lock through `take_lock`: an automatic
+holder is preempted (`force_unlock` cancels its loop), another user action still
+wins because two taps racing is the person racing themselves. The automatic names
+are a named list with a test, not a guess.
+
+### The red runs, and what each one forced
+
+| Run | Commit | What broke |
+|---|---|---|
+| [49232524584](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49232524584) | `3a45e80` | the new test called `assertNull(Object, String)`, which does not exist in JUnit 4.13.2; the compiler picked `assertNull(String, Object)` and refused a `Release` in the message slot |
+| [49234191439](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49234191439) | `57bbefe` | fixing that exposed the real defect: JUnit's three-arg `assertEquals` is `(message, expected, actual)`, so two digest assertions compared a digest against a sentence - a test that compiled and could never pass |
+| [49236995425](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49236995425) | `7c38997` | `AppUpdateSheet` lives in `ai.ocinfinity.mobile.ui` and reached for `AppUpdater` from the parent package without an import |
+| [49236995544](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49236995544) | `7c38997` | the same compile error took the device job with it |
+| [49241193874](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49241193874) | `dfb2691` | `emulator-36` lost the engine-boot race: `PtyTest` waited two minutes for `/api/info` on a loaded emulator and reported only `no answer`. `emulator-34` passed on the same commit |
+| [49244010426](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49244010426) | `d80f070` | `AppUpdater.prune(app)` was called in a coroutine that had no `app` in scope |
+| [49244010428](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49244010428) | `d80f070` | the same compile error took the device job with it |
+
+`PtyTest` was not re-run until green. The wait went to four minutes *and* the
+test now fails the moment the engine process is gone with the port closed, after
+a 15 s grace so the spawn race cannot read as a death: an opaque timeout where a
+diagnosis was available is a test-isolation defect.
 
 ## 1.9.7 and 1.9.6 - WARP binds on the phone
 

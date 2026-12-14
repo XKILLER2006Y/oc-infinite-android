@@ -323,6 +323,40 @@ after `new-ip` the daemon reports `ip 2a09:bac5:3af9:2c5a::46b:25` with
 gone. The card read `WARP connected` with that address
 ([evidence](evidence/oneplus-11r-197/warp-connected-198.png)).
 
+### 1.9.8 - 1.9.12 - the app channel, proved on the phone
+
+Every one of these came down the app's own channel, not by `adb install`:
+the phone was left on the previous release, the release was published, and the
+app found it, verified it and handed it to Android's installer.
+
+| Release | Installed | How it arrived |
+|---|---|---|
+| 1.9.8 | 4,757 ms, `versionCode=22` | `adb install -r` - 1.9.7 had no updater, so this one is the last hand install |
+| 1.9.9 | sheet at 3 s, `versionCode=23` | announced by 1.9.8, downloaded in-app, `Update this app?` |
+| 1.9.10 | `versionCode=24` | announced by 1.9.9 as `1.9.10 is available` - the first proof the version compare is numeric |
+| 1.9.11 | `versionCode=25` | announced by 1.9.10, and this one reached `Update this app?` with **no chooser**: 1.9.10 is the build that names the installer |
+| 1.9.12 | `versionCode=26` | announced by 1.9.11 |
+
+Sessions survived every hop: the same `Untitled session` and the same
+`127.0.0.1:4096` server config were on screen after each install, and the
+runtime panel read `App v1.9.9 (23)` from the package itself rather than from a
+constant baked into the build.
+
+**Later, proved.** On 1.9.9 with 1.9.10 published the sheet announced it;
+**Later** closed it; `am force-stop` and a relaunch did not announce it again.
+The Update row in the runtime panel is the deliberate way back.
+
+**The cache.** `du -sk /data/data/ai.ocinfinity.mobile/cache` read 193,169 KB
+with two stale APKs in it, then 289,245 KB after the third arrived - 1.9.11's
+age rule deleted nothing, because both files were less than an hour old. 1.9.12
+prunes by version instead, and the start after that install read **97,101 KB
+holding exactly one file**, `update-1.9.12.apk` at 98,280,832 B. Two APKs that
+Android could never install again (196 MB) were gone on the first start, while
+the APK matching the running version was kept for the installer.
+
+The 1.9.11 -> 1.9.12 hop also reached `Update this app?` at 598 s with **no
+chooser**, so the installer handoff is proven twice on two different builds.
+
 ### Owed, honestly
 
 - The 1.9.5 `su` path was never exercised with a grant (no manager app on this
@@ -333,5 +367,9 @@ gone. The card read `WARP connected` with that address
   measured. Sticky sockets are what that costs, and this build has them off.
 - Proxy, SOCKS5, Download a list, Tor through Orbot, Psiphon/Lantern/Mullvad/
   Windscribe still cannot run here: no server, no list URL, no Orbot, no VPN
-  apps. Battery-per-hour and storage growth stay unmeasurable (USB-powered,
-  non-debuggable release).
+  apps. Battery-per-hour stays unmeasurable (USB-powered, non-debuggable
+  release).
+- Storage is measurable after all: `adb shell du -sk
+  /data/data/ai.ocinfinity.mobile/cache` reads the app's own cache without root,
+  which is how the update-APK growth was found and then shown to be pruned. The
+  earlier "storage growth is unmeasurable" line was wrong.
