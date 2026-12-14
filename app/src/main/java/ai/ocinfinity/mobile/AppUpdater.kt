@@ -207,17 +207,29 @@ object AppUpdater {
     fun check(installedName: String?): Release? =
         newest(fetch(), installedName?.let(EngineUpdater::version))
 
+    fun partOf(context: Context, versionName: String): File =
+        File(context.cacheDir, "update-$versionName.apk.part")
+
+    /** True when a stopped or cut-off transfer left bytes worth resuming. */
+    fun hasPart(context: Context, versionName: String): Boolean =
+        partOf(context, versionName).length() > 0
+
     /**
      * Downloads the APK and checks it against the published SHA-256. Returns the
      * file in the app's cache, ready for [install]. A cut-off or swapped download
      * never leaves this function as a success.
      */
-    fun download(context: Context, release: Release, onProgress: (Long, Long) -> Unit): Result<File> {
+    fun download(
+        context: Context,
+        release: Release,
+        onProgress: (Long, Long) -> Unit,
+        isActive: () -> Boolean = { true },
+    ): Result<File> {
         if (release.sha256.isEmpty()) {
             return Result.failure(IOException("The release published no SHA-256, so this download cannot be verified."))
         }
         val target = File(context.cacheDir, "update-${release.versionName}.apk")
-        val part = File(context.cacheDir, "update-${release.versionName}.apk.part")
+        val part = partOf(context, release.versionName)
         target.delete()
         if (part.exists() && release.size > 0 && part.length() > release.size) part.delete()
         val start = resumeFrom(part.length(), release.size)
@@ -245,6 +257,10 @@ object AppUpdater {
                     FileOutputStream(part, appending).use { output ->
                         val buffer = ByteArray(64 * 1024)
                         while (true) {
+                            // Stopping is checked between chunks: closing the
+                            // stream mid-write would leave a corrupt tail, and the
+                            // bytes already written are worth resuming.
+                            if (!isActive()) throw IOException("Download stopped.")
                             val read = input.read(buffer)
                             if (read <= 0) break
                             output.write(buffer, 0, read)
@@ -302,6 +318,46 @@ object AppUpdater {
         partial <= 0 -> 0
         total > 0 && partial >= total -> 0
         else -> partial
+    }
+
+    /** `34.2 MB`, `812 KB`, `1.4 GB` - a size the way a person reads it. */
+    fun size(bytes: Long): String = when {
+        bytes <= 0 -> "0 B"
+        bytes >= 1_073_741_824 -> "%.1f GB".format(bytes / 1_073_741_824.0)
+        bytes >= 1_048_576 -> "%.1f MB".format(bytes / 1_048_576.0)
+        bytes >= 1024 -> "%.0f KB".format(bytes / 1024.0)
+        else -> "$bytes B"
+    }
+
+    /**
+     * How long is left, rounded the way a person plans with it. Empty when the
+     * rate is unknown: a made-up estimate is worse than no estimate.
+     */
+    fun remaining(bytesLeft: Long, bytesPerSecond: Long): String {
+        if (bytesPerSecond <= 0 || bytesLeft <= 0) return ""
+        val seconds = bytesLeft / bytesPerSecond
+        return when {
+            seconds < 60 -> "under a minute left"
+            seconds < 3600 -> "${seconds / 60} min left"
+            else -> "over an hour left"
+        }
+    }
+
+    /**
+     * The line under the progress bar. The phone measured ten minutes for one
+     * 98 MB transfer on a slow relay, and a bare percentage looks identical to a
+     * stalled download, so the rate and the estimate are on screen.
+     */
+    fun progressLine(written: Long, total: Long, bytesPerSecond: Long): String {
+        val have = size(written)
+        val whole = if (total > 0) size(total) else ""
+        val rate = if (bytesPerSecond > 0) " at ${size(bytesPerSecond)}/s" else ""
+        val left = remaining(total - written, bytesPerSecond)
+        return buildString {
+            append(if (whole.isEmpty()) have else "$have of $whole")
+            append(rate)
+            if (left.isNotEmpty()) append(" - ").append(left)
+        }
     }
 
     fun canInstall(context: Context): Boolean =

@@ -1,3 +1,22 @@
+# OC Infinite 1.9.15 - the download says how far it is, and can be stopped
+
+A 98 MB transfer measured ten minutes on a slow relay here. The sheet showed a
+percentage and nothing else, so a slow download and a dead one looked the same,
+and the only way out of a running transfer was to kill the app.
+
+The progress line now reads the way a transfer actually feels - `34.2 MB of 93.7
+MB at 320 KB/s - 3 min left` - with the rate measured over the whole transfer
+rather than the last chunk, because a chunk that lands after a relay switch is
+not the speed. **Stop** cancels it: the loop checks for a stop between chunks, so
+the bytes already written stay intact instead of a half-written tail, and the
+button reads **Continue download** from then on because those bytes are what the
+next attempt resumes from.
+
+The estimate is left off entirely when the rate is unknown. A made-up time left
+is worse than none.
+
+---
+
 # OC Infinite 1.9.14 - Later remembers every release, not just the last one
 
 **Later** stored one tag. Dismiss 1.9.13, then dismiss 1.9.14, and the first was

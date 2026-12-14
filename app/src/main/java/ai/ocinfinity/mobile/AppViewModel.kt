@@ -85,6 +85,10 @@ data class UiState(
     val appUpdateStatus: String? = null,
     val appUpdateBusy: Boolean = false,
     val appUpdateProgress: Int = -1,
+    val appUpdateBytes: Long = 0,
+    val appUpdateTotal: Long = 0,
+    val appUpdateRate: Long = 0,
+    val appUpdatePart: Boolean = false,
     val appUpdateSheet: Boolean = false,
     val infinite: InfiniteState = InfiniteState(),
     val infiniteBusy: Boolean = false,
@@ -140,6 +144,7 @@ class AppViewModel @JvmOverloads constructor(
     private var chatDone: String? = null
     private var sessionsDebounce: Job? = null
     private var pollJob: Job? = null
+    private var appDownloadJob: Job? = null
     private var streamRetry = 0
     private val recoveriesInFlight = mutableSetOf<String>()
     private var foreground = true
@@ -1139,6 +1144,9 @@ class AppViewModel @JvmOverloads constructor(
             ui = ui.copy(
                 appUpdateBusy = false,
                 appUpdate = release,
+                // A stopped transfer leaves its bytes behind; the button says
+                // "Continue download" instead of looking like a fresh start.
+                appUpdatePart = release != null && AppUpdater.hasPart(app, release.versionName),
                 appUpdateStatus = result.fold(
                     onSuccess = { found ->
                         when {
@@ -1186,26 +1194,49 @@ class AppViewModel @JvmOverloads constructor(
             runCatching { app.startActivity(AppUpdater.installPermissionIntent(app)) }
             return
         }
-        ui = ui.copy(appUpdateBusy = true, appUpdateProgress = 0, appUpdateStatus = "Downloading ${release.versionName}…")
-        viewModelScope.launch {
-            val last = longArrayOf(-1L)
+        ui = ui.copy(
+            appUpdateBusy = true,
+            appUpdateProgress = 0,
+            appUpdateBytes = 0,
+            appUpdateTotal = release.size,
+            appUpdateRate = 0,
+            appUpdateStatus = "Downloading ${release.versionName}…",
+        )
+        appDownloadJob = viewModelScope.launch {
+            val lastPercent = longArrayOf(-1L)
             val main = android.os.Handler(android.os.Looper.getMainLooper())
+            // The rate is measured over the whole transfer, not the last chunk:
+            // a chunk that lands after a relay switch is not the speed.
+            val started = System.currentTimeMillis()
             val result = withContext(Dispatchers.IO) {
-                AppUpdater.download(app, release) { written, total ->
+                val self = coroutineContext
+                AppUpdater.download(app, release, onProgress = { written, total ->
                     val percent = if (total > 0) ((written * 100) / total).toInt() else -1
+                    val elapsed = (System.currentTimeMillis() - started).coerceAtLeast(1)
+                    val rate = written * 1000 / elapsed
                     // The callback fires per 64 KiB, off the main thread; only
                     // publish visible changes, and only from the main thread.
-                    if (percent != last[0].toInt() || percent < 0) {
-                        last[0] = percent.toLong()
-                        main.post { ui = ui.copy(appUpdateProgress = percent) }
+                    if (percent != lastPercent[0].toInt() || percent < 0) {
+                        lastPercent[0] = percent.toLong()
+                        main.post {
+                            ui = ui.copy(
+                                appUpdateProgress = percent,
+                                appUpdateBytes = written,
+                                appUpdateTotal = if (total > 0) total else ui.appUpdateTotal,
+                                appUpdateRate = rate,
+                                appUpdatePart = true,
+                            )
+                        }
                     }
-                }
+                }, isActive = { self.isActive })
             }
             result.fold(
                 onSuccess = { apk ->
                     ui = ui.copy(
                         appUpdateBusy = false,
                         appUpdateProgress = 100,
+                        appUpdateRate = 0,
+                        appUpdatePart = false,
                         appUpdateStatus = "Verified. Android will ask before installing.",
                     )
                     AppUpdater.install(app, apk).onFailure { error ->
@@ -1213,14 +1244,41 @@ class AppViewModel @JvmOverloads constructor(
                     }
                 },
                 onFailure = { error ->
+                    // A cancel keeps the bytes; a failure may have kept them too
+                    // (a cut-off is resumable). Say which, and how much is held.
+                    val kept = if (ui.appUpdateBytes > 0) {
+                        " ${AppUpdater.size(ui.appUpdateBytes)} is kept, so Download continues from there."
+                    } else {
+                        ""
+                    }
                     ui = ui.copy(
                         appUpdateBusy = false,
-                        appUpdateProgress = -1,
-                        appUpdateStatus = error.message ?: "Download failed",
+                        appUpdateRate = 0,
+                        appUpdateStatus = if (error is kotlinx.coroutines.CancellationException) {
+                            "Download stopped.$kept"
+                        } else {
+                            (error.message ?: "Download failed") + kept
+                        },
                     )
                 },
             )
+            appDownloadJob = null
         }
+    }
+
+    /** Stops the transfer. The bytes already on disk survive, by design. */
+    fun cancelAppUpdate() {
+        appDownloadJob?.cancel()
+        appDownloadJob = null
+        ui = ui.copy(
+            appUpdateBusy = false,
+            appUpdateRate = 0,
+            appUpdateStatus = if (ui.appUpdateBytes > 0) {
+                "Download stopped. ${AppUpdater.size(ui.appUpdateBytes)} is kept, so Download continues from there."
+            } else {
+                "Download stopped."
+            },
+        )
     }
 
     /** The bundle on disk is what runs, not the APK's stamped copy. */

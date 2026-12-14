@@ -12,8 +12,8 @@ android {
         applicationId = "ai.ocinfinity.mobile"
         minSdk = 26
         targetSdk = 36
-        versionCode = 28
-        versionName = "1.9.14"
+        versionCode = 29
+        versionName = "1.9.15"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

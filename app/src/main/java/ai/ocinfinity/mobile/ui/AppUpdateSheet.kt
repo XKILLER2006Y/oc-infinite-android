@@ -113,9 +113,10 @@ fun AppUpdateSheet(vm: AppViewModel) {
                     .fillMaxWidth()
                     .height(6.dp),
             )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(6.dp))
             Text(
-                text = "${ui.appUpdateProgress}%",
+                text = "${ui.appUpdateProgress}% - " +
+                    AppUpdater.progressLine(ui.appUpdateBytes, ui.appUpdateTotal, ui.appUpdateRate),
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -133,15 +134,24 @@ fun AppUpdateSheet(vm: AppViewModel) {
                     when {
                         ui.appUpdateBusy && ui.appUpdateProgress >= 0 -> "Downloading ${ui.appUpdateProgress}%"
                         ui.appUpdateBusy -> "Downloading…"
+                        ui.appUpdatePart -> "Continue download"
                         else -> "Download and verify"
                     },
                 )
             }
-            OutlinedButton(
-                onClick = { vm.dismissAppUpdate() },
-                shape = RoundedCornerShape(14.dp),
-                enabled = !ui.appUpdateBusy,
-            ) { Text("Later") }
+            if (ui.appUpdateBusy) {
+                // A 98 MB transfer on a slow relay takes minutes. Leaving the
+                // phone with no way out of it is how the app got killed by hand.
+                OutlinedButton(
+                    onClick = { vm.cancelAppUpdate() },
+                    shape = RoundedCornerShape(14.dp),
+                ) { Text("Stop") }
+            } else {
+                OutlinedButton(
+                    onClick = { vm.dismissAppUpdate() },
+                    shape = RoundedCornerShape(14.dp),
+                ) { Text("Later") }
+            }
         }
 
         Spacer(Modifier.height(8.dp))

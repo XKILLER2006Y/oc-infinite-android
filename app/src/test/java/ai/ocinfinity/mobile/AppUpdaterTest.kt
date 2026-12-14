@@ -134,6 +134,26 @@ class AppUpdaterTest {
     }
 
     @Test
+    fun `a progress line says how much, how fast and how long`() {
+        assertEquals("a size in MB", "93.7 MB", AppUpdater.size(98_280_832))
+        assertEquals("a size in KB", "812 KB", AppUpdater.size(831_488))
+        assertEquals("a zero size", "0 B", AppUpdater.size(0))
+        assertEquals(
+            "a full line",
+            "34.2 MB of 93.7 MB at 320 KB/s - 3 min left",
+            AppUpdater.progressLine(35_861_708, 98_280_832, 327_680),
+        )
+        assertEquals(
+            "an unknown total and rate still reports what is held",
+            "1.0 MB",
+            AppUpdater.progressLine(1_048_576, 0, 0),
+        )
+        assertEquals("an unknown rate makes no estimate", "", AppUpdater.remaining(50_000_000, 0))
+        assertEquals("a fast tail", "under a minute left", AppUpdater.remaining(1_000_000, 500_000))
+        assertEquals("an hour plus", "over an hour left", AppUpdater.remaining(4_000_000_000, 500_000))
+    }
+
+    @Test
     fun `a resumed download starts where it stopped`() {
         assertEquals(0L, AppUpdater.resumeFrom(0, 98_000_000))
         assertEquals(34_000_000L, AppUpdater.resumeFrom(34_000_000, 98_000_000))
