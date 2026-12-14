@@ -12,8 +12,8 @@ class AppUpdaterTest {
         assertEquals(hex, AppUpdater.digest("sha256:$hex"))
         assertEquals(hex, AppUpdater.digest(hex.uppercase()))
         assertEquals("", AppUpdater.digest(""))
-        assertEquals("", AppUpdater.digest("sha256:abc"), "a short digest was accepted")
-        assertEquals("", AppUpdater.digest("md5:$hex"), "another algorithm was accepted as sha256")
+        assertTrue("a short digest was accepted", AppUpdater.digest("sha256:abc").isEmpty())
+        assertTrue("another algorithm was accepted as sha256", AppUpdater.digest("md5:$hex").isEmpty())
     }
 
     @Test
