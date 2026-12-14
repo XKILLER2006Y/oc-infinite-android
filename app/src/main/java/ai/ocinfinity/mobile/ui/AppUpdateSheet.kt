@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ai.ocinfinity.mobile.AppUpdater
 import ai.ocinfinity.mobile.AppViewModel
 
 /**
