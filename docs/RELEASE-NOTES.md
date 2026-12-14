@@ -1,4 +1,4 @@
-# OC Infinite 1.9.19 - no rate from a burst, and a line that moves
+# OC Infinite 1.9.19 - no rate from a burst, and a stop is ordered by when it was asked for
 
 The 1.9.18 fix made the rate count only this attempt's bytes, and the phone
 immediately showed the next way that number lies: half a second after a resume it
@@ -14,6 +14,17 @@ Two changes, both from that measurement:
 - the sheet updates once a second as well as on every percent step. Between
   percent steps the byte count and the rate sat frozen for four seconds at a time,
   which reads as a stalled download.
+
+**And the stop ordering fix from 1.9.18 was not enough.** That version gave a
+queued stop a token and let the newest request win - but "newest" meant *newest
+arrival*, and the intent arrives on the main thread while the stop runs on the
+worker. A stop asked for before a start still landed after it and killed the
+engine: `emulator-34` in run 49276061079 failed the same way `emulator-36` had.
+
+The stop now carries the moment it was requested
+(`EXTRA_STOP_AT`, `SystemClock.elapsedRealtime()`), and
+`EngineRuntime.stopIfRequestedBefore` does nothing when a start happened after
+that moment. Ordering is by when the person asked, not by when Android delivered.
 
 ---
 

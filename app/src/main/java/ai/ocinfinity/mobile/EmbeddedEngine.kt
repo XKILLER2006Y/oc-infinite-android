@@ -28,16 +28,19 @@ object EngineRuntime {
     private var process: Process? = null
 
     /**
-     * Bumped by [start] and by [requestStop]. A stop that was queued before a
-     * newer start is superseded and does nothing - Android delivers a service
-     * intent on the main thread and the stop runs on the service worker, so a
-     * caller that stops and then starts would otherwise kill the engine it just
-     * started. That is exactly what happened in run 49271611143:
-     *
-     *   `Long monitor contention with owner Instr at EngineRuntime.start ... in
-     *   EngineRuntime.stop() for 1.047s`
+     * When the last [start] began, on the elapsed-realtime clock. A stop carries
+     * the moment it was *requested*, not the moment it arrived: Android delivers
+     * a service intent on the main thread and the stop runs on the service
+     * worker, so a stop requested before a start could land after it and kill the
+     * engine it had just brought up (`Long monitor contention ... at
+     * EngineRuntime.start ... in EngineRuntime.stop() for 1.047s`, run 49271611143,
+     * and again on emulator-34 in 49276061079).
      */
-    private val startStopToken = java.util.concurrent.atomic.AtomicLong(0)
+    @Volatile
+    private var lastStartAt = 0L
+
+    /** A stop requested at [requestedAt] does nothing once a start came later. */
+    fun stopIsPointless(startedAt: Long, requestedAt: Long): Boolean = startedAt > requestedAt
 
     /** An engine we did not spawn but that answers with this app's credential. */
     @Volatile
@@ -114,9 +117,8 @@ object EngineRuntime {
     @Synchronized
     fun start(context: Context): Result<Unit> {
         lastError = null
-        // A stop queued by the service before this call is superseded: newest
-        // request wins, so stopping and starting again cannot kill this engine.
-        startStopToken.incrementAndGet()
+        // Any stop requested before this moment is now pointless.
+        lastStartAt = android.os.SystemClock.elapsedRealtime()
         val current = process
         if (current != null && current.isAlive) return Result.success(Unit)
 
@@ -234,19 +236,14 @@ object EngineRuntime {
 
     @Synchronized
     /**
-     * Records a stop request and returns its token. The stop itself has to run
-     * on the service worker, so this is how a queued stop can tell that a newer
-     * start has made it pointless.
+     * Stops the engine unless a start happened after the stop was requested.
+     * [requestedAt] is when the person (or a test) asked, carried through the
+     * service intent - not when this line runs.
      */
-    fun requestStop(): Long = startStopToken.incrementAndGet()
-
-    /** Runs [stop] only when no start has happened since [token] was issued. */
-    fun runStopIfCurrent(token: Long) {
-        if (isCurrentStop(token)) stop()
+    fun stopIfRequestedBefore(requestedAt: Long) {
+        if (stopIsPointless(lastStartAt, requestedAt)) return
+        stop()
     }
-
-    /** True when [token] is still the newest start/stop request. */
-    fun isCurrentStop(token: Long): Boolean = startStopToken.get() == token
 
     fun stop() {
         process?.let { running ->

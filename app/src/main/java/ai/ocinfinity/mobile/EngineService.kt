@@ -40,6 +40,8 @@ class EngineService : Service() {
     private var nextAttemptAt = 0L
     private var startInFlight = false
     private var routeCheckAt = 0L
+    /** When the current stop was requested, so a later start can outrank it. */
+    private var stopRequestedAt = 0L
     private var routeCheckInFlight = false
     private var lastPublished: String? = null
 
@@ -93,11 +95,13 @@ class EngineService : Service() {
             watching = false
             handler.removeCallbacks(watchdog)
             notifier.stop()
-            // The stop has to run on the worker, and a start that arrives before
-            // it does supersedes it - otherwise a stop-then-start tap sequence
-            // kills the engine it just started.
-            val token = EngineRuntime.requestStop()
-            worker.execute { EngineRuntime.runStopIfCurrent(token) }
+            // Carry the moment the stop was *requested*. Arrival is not intent:
+            // this intent is delivered on the main thread and the stop runs on
+            // the worker, so a start that happened in between must win.
+            val requestedAt = intent.getLongExtra(EXTRA_STOP_AT, 0L)
+                .takeIf { it > 0L } ?: SystemClock.elapsedRealtime()
+            stopRequestedAt = requestedAt
+            worker.execute { EngineRuntime.stopIfRequestedBefore(requestedAt) }
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
@@ -145,11 +149,10 @@ class EngineService : Service() {
         handler.removeCallbacks(watchdog)
         notifier.stop()
         // The engine is this process's child, so a destroyed service leaves a
-        // stray server; stop it explicitly. The queue keeps a pending start
-        // ordered before the stop, and a start that arrived after this point
-        // supersedes the stop instead of being killed by it.
-        val token = EngineRuntime.requestStop()
-        worker.execute { EngineRuntime.runStopIfCurrent(token) }
+        // stray server; stop it explicitly. When a stop was requested, use that
+        // moment: a start that happened after it must survive this teardown.
+        val requestedAt = stopRequestedAt.takeIf { it > 0L } ?: SystemClock.elapsedRealtime()
+        worker.execute { EngineRuntime.stopIfRequestedBefore(requestedAt) }
         worker.shutdown()
         super.onDestroy()
     }
@@ -274,6 +277,7 @@ class EngineService : Service() {
     companion object {
         const val ACTION_START = "ai.ocinfinity.mobile.engine.START"
         const val ACTION_STOP = "ai.ocinfinity.mobile.engine.STOP"
+        const val EXTRA_STOP_AT = "ai.ocinfinity.mobile.engine.STOP_AT"
         private const val CHANNEL = "engine"
         private const val NOTIFICATION_ID = 41
 
@@ -283,7 +287,14 @@ class EngineService : Service() {
 
         fun stop(context: Context) {
             runCatching {
-                context.startService(Intent(context, EngineService::class.java).setAction(ACTION_STOP))
+                // The request time travels with the intent: delivery is on the
+                // main thread and the stop runs on the worker, so arrival order
+                // says nothing about which one was asked for last.
+                context.startService(
+                    Intent(context, EngineService::class.java)
+                        .setAction(ACTION_STOP)
+                        .putExtra(EXTRA_STOP_AT, SystemClock.elapsedRealtime()),
+                )
             }.onFailure {
                 context.stopService(Intent(context, EngineService::class.java))
             }
