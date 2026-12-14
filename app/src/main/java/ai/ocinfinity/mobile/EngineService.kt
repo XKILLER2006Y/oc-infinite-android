@@ -93,7 +93,11 @@ class EngineService : Service() {
             watching = false
             handler.removeCallbacks(watchdog)
             notifier.stop()
-            worker.execute { EngineRuntime.stop() }
+            // The stop has to run on the worker, and a start that arrives before
+            // it does supersedes it - otherwise a stop-then-start tap sequence
+            // kills the engine it just started.
+            val token = EngineRuntime.requestStop()
+            worker.execute { EngineRuntime.runStopIfCurrent(token) }
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
@@ -142,8 +146,10 @@ class EngineService : Service() {
         notifier.stop()
         // The engine is this process's child, so a destroyed service leaves a
         // stray server; stop it explicitly. The queue keeps a pending start
-        // ordered before the stop.
-        worker.execute { EngineRuntime.stop() }
+        // ordered before the stop, and a start that arrived after this point
+        // supersedes the stop instead of being killed by it.
+        val token = EngineRuntime.requestStop()
+        worker.execute { EngineRuntime.runStopIfCurrent(token) }
         worker.shutdown()
         super.onDestroy()
     }

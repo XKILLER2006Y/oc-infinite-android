@@ -1,14 +1,30 @@
-# OC Infinite 1.9.18 - the rate counts only the bytes this attempt moved
+# OC Infinite 1.9.18 - the rate counts only the bytes this attempt moved, and a start outranks a queued stop
 
-On the phone, a stopped-and-continued transfer read `at 777 KB/s` while the
+Two things the phone and CI found on the same day.
+
+**The rate.** A stopped-and-continued transfer read `at 777 KB/s` while the
 connection was doing about a third of that. The prefix already on disk from the
-stopped attempt was being counted as if it had just arrived, so a resumed
-download looked faster the more of it had been resumed.
+stopped attempt was counted as if it had just arrived, so a resumed download
+looked faster the more of it had been resumed. The measurement now starts at the
+first chunk of this attempt and subtracts the resume point:
+`transferRate(written, baseline, elapsed)`. The line is the one thing on that
+sheet whose whole job is to be true, so it counts bytes that moved now.
 
-The measurement now starts at the first chunk of this attempt and subtracts the
-resume point: `transferRate(written, baseline, elapsed)`. The line is the one
-thing on that sheet whose whole job is to be true, so it counts bytes that moved
-now.
+**The queued stop.** `EngineService.stop()` is a fire-and-forget intent: Android
+delivers `ACTION_STOP` on the main thread and the actual `EngineRuntime.stop()`
+runs on the service worker. A caller that stopped the engine and then started it
+again could therefore have its own stop arrive late and kill the engine it had
+just brought up - which is exactly what the device job caught:
+
+```
+Long monitor contention with owner Instr at EngineRuntime.start-IoAF18A(...)
+(EmbeddedEngine.kt:122) ... in EngineRuntime.stop() for 1.047s
+```
+
+`EngineRuntime` now carries a start/stop token. Every `start()` and every
+`requestStop()` bumps it, and a stop that runs with a stale token does nothing.
+Newest request wins, so the person's own start cannot be undone by the intent
+they sent before it.
 
 ---
 
