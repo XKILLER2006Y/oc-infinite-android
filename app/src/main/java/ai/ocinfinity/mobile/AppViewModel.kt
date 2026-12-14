@@ -1227,16 +1227,17 @@ class AppViewModel @JvmOverloads constructor(
                 while (isActive) {
                     delay(5_000L)
                     if (AppUpdater.stalled(lastChunkAt[0], System.currentTimeMillis())) {
+                        ui = ui.copy(
+                            appUpdateBusy = false,
+                            appUpdateRate = 0,
+                            appUpdateStatus = "No data for 30 s, so the transfer was stopped. " +
+                                "${AppUpdater.size(ui.appUpdateBytes)} is kept - Continue download resumes.",
+                        )
+                        // Stop the transfer itself: the read is blocked on a socket
+                        // that is not answering.
+                        val job = appDownloadJob
                         appDownloadJob = null
-                        if (isActive) {
-                            ui = ui.copy(
-                                appUpdateBusy = false,
-                                appUpdateRate = 0,
-                                appUpdateStatus = "No data for 30 s, so the transfer was stopped. " +
-                                    "${AppUpdater.size(ui.appUpdateBytes)} is kept - Continue download resumes.",
-                            )
-                        }
-                        cancel()
+                        job?.cancel()
                         break
                     }
                 }
