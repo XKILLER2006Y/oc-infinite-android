@@ -401,6 +401,46 @@ only bytes moved in this attempt.
 matching the running version - `du -sk` read 97,101 KB / 97,105 KB with one file
 at each of 1.9.12, 1.9.16 and 1.9.17.
 
+### 1.9.18 and 1.9.19 - the rate, measured, and a transfer that went quiet
+
+| Release | The channel said | Installed |
+|---|---|---|
+| 1.9.18 | `1.9.18 is available` at 3 s from 1.9.17 | yes - prompt after continue, `versionCode=32` |
+| 1.9.19 | `1.9.19 is available` at 3 s from 1.9.18, Silenced row on the sheet | **no** - the resumed transfer went quiet at `0% - 0 B of 93.7 MB` and never finished |
+| 1.9.20 | never announced - the phone was not on USB for this hop | no - untagged, folded into 1.9.21 |
+| 1.9.21 | not measured - `adb devices` was empty for the whole hop | no |
+
+**Resume, proved byte by byte.** On 1.9.18 going to 1.9.19: 27% at
+`25.3 MB of 93.7 MB`, **Stop** at `part = 27,666,752 B`, **Continue download**,
+and the next fourteen samples never went below 27,666,752 - they read
+`27,699,502, 28,300,581, 28,628,261, 28,885,285, 29,245,751`. A restart would have
+dropped to zero. That is the resume, on hardware, after a stop the person asked
+for.
+
+**The burst, caught.** Half a second later the line read
+
+```
+31% - 29.1 MB of 93.7 MB at 2.6 MB/s - under a minute left
+```
+
+while the file moved 2.93 MB in the next 10 s - 286 KB/s. The number was ten times
+the link because the first half second is a burst. That measurement is what 1.9.19
+fixed: no rate at all until three seconds of the attempt exist.
+
+**The stall, caught.** The next attempt was Stop, then `am force-stop` and a
+relaunch. The sheet re-announced at 6 s, the button read **Continue download**,
+and tapping it produced `0% - 0 B of 93.7 MB` with the part frozen at 2,700,800 B
+for two minutes. Nothing said the transfer was dead and nothing could be tapped.
+That is what 1.9.20 fixed - a 30 s read timeout and a watchdog that says
+`No data for 30 s, so the transfer was stopped. 2.6 MB is kept - Continue download
+resumes.`
+
+Because 1.9.19 never installed, the phone is on **1.9.18** and the cache holds
+`update-1.9.18.apk` plus the stale `update-1.9.19.apk.part` at 2,700,800 B. The
+version-aware pruner reads `.part` names, so the next start on a tagged build
+should drop that part and keep only the APK for the running version - unproven
+until the phone is back on USB.
+
 ### Owed, honestly
 
 - The 1.9.5 `su` path was never exercised with a grant (no manager app on this
@@ -425,3 +465,16 @@ at each of 1.9.12, 1.9.16 and 1.9.17.
 - `ConnectScreenTest`'s 60 s budget was proven on `49273283970` (both emulators
   green), but the *timeout message* - the one that names the screen - has never
   fired on hardware, so its text is unproven until a run fails again.
+- The 1.9.20 stall watchdog and the 1.9.19 three-second rate floor are compiled,
+  unit-tested and green on both emulators, but neither has run on this phone: a
+  fix can only be seen on the build that runs it next, and the phone has not
+  installed anything since 1.9.18. Their first real test is the 1.9.18 -> 1.9.21
+  hop.
+- Pruning a `.part` by version is the same story: `versionOf` reads `.part` names
+  and `AppUpdaterTest` covers it, but the 2,700,800 B `update-1.9.19.apk.part`
+  sitting in the cache right now has never been through a start on a newer build.
+- `InfiniteDaemonTest`'s new `@Before` isolation is proven only by
+  `49283720976` (both emulators green). The failure it isolates -
+  `route engine not running: null` - is order-dependent, so a green run is
+  evidence that the isolation does not break anything, not that the leak is gone
+  from every order.

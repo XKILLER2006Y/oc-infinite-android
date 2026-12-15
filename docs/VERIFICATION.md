@@ -1,11 +1,94 @@
 # Verification
 
-<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 48968513205 48968811816 48969095898 48969496405 48969824048 48970719041 48970719202 48972736585 48973065051 48974242442 48974242470 48974399068 48974398956 48975325285 48975325338 48980472940 48980472934 48988004846 48988304337 48989104294 48990814552 48990814579 48990814590 48992078637 48992090700 48992090728 48996412020 48996825147 48997255931 48997828043 48997828072 48998140220 48998140251 49091658270 49092206541 49092757118 49093694120 49093697934 49095566862 49096272382 49096805985 49097585140 49097587789 49100585943 49100941899 49101477297 49101837997 49101838121 49102520784 49102520747 49103408173 49103785463 49103785527 49103782510 49124355781 49125401035 49125400940 49126468288 49126468304 49128614268 49129831441 49130655343 49130961576 49131463416 49131463478 49133398569 49134079133 49134079271 49136893852 49136893858 49136893812 49137509486 49137509465 49140669182 49142155615 49143027332 49143490376 49143490372 49143490336 49144161864 49144161847 49147491359 49147877771 49148327056 49148326932 49148326890 49149080040 49149080102 49150228091 49150717144 49154809770 49154809832 49154809851 49226647563 49226647562 49231322862 49231897614 49232524512 49232524550 49234246118 49234793654 49234793741 49236995604 49237486173 49237486179 49238149060 49238149081 49241193925 49241193961 49241825276 49244258193 49244417533 49244417557 49245048090 49245048109 49247235167 49247235193 49248277275 49248277377 49248277424 49249537087 49249537196 49259501307 49259501346 49259501358 49260274666 49260283225 49260283407 49260283450 49261248236 49263209270 49264924126 49264924141 49264924194 49266236567 49266873404 49266873505 49266873665 49268087926 49268836253 49269184794 49269184862 49270010893 49273283790 49273283793 49273283970 49274550109 -->
+<!-- verified-runs: 48966048286 48966680475 48967006628 48967553485 48967886104 48968513205 48968811816 48969095898 48969496405 48969824048 48970719041 48970719202 48972736585 48973065051 48974242442 48974242470 48974399068 48974398956 48975325285 48975325338 48980472940 48980472934 48988004846 48988304337 48989104294 48990814552 48990814579 48990814590 48992078637 48992090700 48992090728 48996412020 48996825147 48997255931 48997828043 48997828072 48998140220 48998140251 49091658270 49092206541 49092757118 49093694120 49093697934 49095566862 49096272382 49096805985 49097585140 49097587789 49100585943 49100941899 49101477297 49101837997 49101838121 49102520784 49102520747 49103408173 49103785463 49103785527 49103782510 49124355781 49125401035 49125400940 49126468288 49126468304 49128614268 49129831441 49130655343 49130961576 49131463416 49131463478 49133398569 49134079133 49134079271 49136893852 49136893858 49136893812 49137509486 49137509465 49140669182 49142155615 49143027332 49143490376 49143490372 49143490336 49144161864 49144161847 49147491359 49147877771 49148327056 49148326932 49148326890 49149080040 49149080102 49150228091 49150717144 49154809770 49154809832 49154809851 49226647563 49226647562 49231322862 49231897614 49232524512 49232524550 49234246118 49234793654 49234793741 49236995604 49237486173 49237486179 49238149060 49238149081 49241193925 49241193961 49241825276 49244258193 49244417533 49244417557 49245048090 49245048109 49247235167 49247235193 49248277275 49248277377 49248277424 49249537087 49249537196 49259501307 49259501346 49259501358 49260274666 49260283225 49260283407 49260283450 49261248236 49263209270 49264924126 49264924141 49264924194 49266236567 49266873404 49266873505 49266873665 49268087926 49268836253 49269184794 49269184862 49270010893 49273283790 49273283793 49273283970 49274550109 49276061168 49276061249 49277380738 49277380739 49277380805 49279052878 49281241431 49281853326 49283720976 49283721040 49283721193 49481548728 -->
 
 Every claim on this page names a run. `.github/scripts/check-evidence.sh` reads
 the marker above and asks GitHub for each run's conclusion, so a note cannot cite
 a run that failed or never happened. Historical failures stay in prose, where
 they belong: a red run and the fix it forced are part of the record.
+
+## 1.9.21 - 1.9.19, three lies that only the hardware and CI could find
+
+1.9.20 has no tag: 1.9.21 carries it. The stall watchdog it added never shipped
+alone, and saying so here is cheaper than pretending the ladder was tidy.
+
+### 1.9.21 - a start cannot adopt a corpse, and an adopted engine keeps its route engine
+
+`49281853306`: `emulator-34` failed `theRouteEngineStartsAndReportsItself` with
+`route engine not running: null` while `emulator-36` ran the same APK green. The
+logcat named a `start` waiting on the watchdog's own `start`:
+
+```
+Long monitor contention with owner oc-engine at
+EngineRuntime.start(EmbeddedEngine.kt:139) waiters=0 in EngineRuntime.start for 708ms
+```
+
+Two holes, one lie: `stop()` SIGKILLed without waiting, so an engine that answered
+HTTP while it died was adopted by the next `start`; and both early returns in
+`start()` - a live child, and a port that answers as ours - returned before
+`InfiniteDaemon.start`, so the adopted engine came with no route engine at all.
+The class comment on `InfiniteDaemon.start` had already promised the opposite.
+
+`stop()` now waits after the forcible kill, `ensureRouteEngine` runs on both early
+returns and keeps the reason in `infiniteError` when the daemon cannot come up,
+and `InfiniteDaemonTest` stops the service, the engine and the daemon in `@Before`
+and waits for the port to close: a class must not depend on what the class before
+it left running.
+
+### 1.9.20 - a silent transfer is stopped and named, not left at 0%
+
+On the phone a stopped-and-restarted 1.9.19 transfer sat on
+`0% - 0 B of 93.7 MB` for two minutes with the buttons disabled: nothing said it
+was dead, and the only timeout was the socket's own two minutes - exactly how long
+it looked frozen. The update client's read timeout is 30 s now, and a watchdog
+beside the transfer cancels it after 30 s without a chunk, saying how much is kept:
+
+```
+No data for 30 s, so the transfer was stopped. 2.6 MB is kept - Continue download resumes.
+```
+
+The first attempt did not compile (`bare cancel()`, `49281241175`) and the second
+would have cancelled the watchdog instead of the transfer. The fix takes the
+download job, clears the field, and cancels that. `stalled(lastChunkAt, now)` is
+pure and unit-tested.
+
+### 1.9.19 - no rate from a burst, and a stop ordered by when it was asked for
+
+1.9.18 made the rate count only this attempt's bytes; the phone then showed the
+next way the same number lies - half a second after a resume:
+
+```
+31% - 29.1 MB of 93.7 MB at 2.6 MB/s - under a minute left
+```
+
+while the file moved 2.93 MB in 10 s (286 KB/s). The first half second is a burst,
+and extrapolating it read ten times the link. `transferRate` reports nothing until
+three seconds of the attempt exist, so a young transfer shows bytes and no speed.
+The sheet also updates once a second as well as on a percent step, because between
+steps the numbers sat frozen for four seconds at a time.
+
+The same release replaced 1.9.18's stop token with timestamps. A token compares
+*arrival*, and arrival is not intent: `ACTION_STOP` is delivered on the main
+thread while the stop runs on the worker. `EngineService.stop(context)` now stamps
+`EXTRA_STOP_AT` and `EngineRuntime.stopIfRequestedBefore` does nothing when a start
+happened after that moment. `49276061079` is the run that said so - `emulator-34`
+failed the same way `emulator-36` had, on the build that carried the token.
+
+### The red runs this trio forced
+
+| Run | What it proved |
+|---|---|
+| [49268836131](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49268836131) | `sortedBy` cannot key on `List<Int>`; the silenced-line sort needed zero-padded version strings - the android job failing on the commit whose device job failed for the same reason |
+| [49276061079](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49276061079) | 1.9.18's stop token was not enough: `emulator-34` lost the engine again, which is what the timestamps replaced |
+| [49281241175](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49281241175) | `e: Unresolved reference 'cancel'` - the stall callback has no scope, so the fix needed the job |
+| [49281241108](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49281241108) | the device job on the same commit, red for the same compile error |
+| [49281853306](https://github.com/XKILLER2006Y/oc-infinite-android/actions/runs/49281853306) | `route engine not running: null` on `emulator-34` only - the corpse-adopting start that 1.9.21 fixed |
+
+Also worth keeping, because it is the pattern rather than the incident: these are
+all test-isolation or measurement defects, not flaky tests. Each one was fixed
+where the defect lived - the engine's stop, the engine's start, the sheet's
+arithmetic - and the test that noticed it was left alone except for the isolation
+it was missing.
 
 ## 1.9.18 - 1.9.13, the channel under load
 
@@ -27,10 +110,9 @@ waiters=0 in void EngineRuntime.stop() for 1.047s
 the service worker, so a caller that stopped the engine and then started it again
 had its own stop arrive late and kill the engine it had just brought up.
 
-`EngineRuntime` now carries a start/stop token. `start()` and `requestStop()` both
-bump it and `runStopIfCurrent(token)` does nothing when a newer request has
-happened since. Newest request wins. `EngineRuntimeTest` asserts a superseded
-token is not current.
+`EngineRuntime` gave the stop a token in 1.9.18 so the newest request won. That was
+not enough - see 1.9.19 below: "newest" meant newest *arrival*, and the intent
+arrives on the main thread while the stop runs on the worker.
 
 The same release fixes the rate on the download line: a stopped-and-continued
 transfer read `at 777 KB/s` on the phone while the connection was doing about a
